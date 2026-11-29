@@ -104,6 +104,115 @@ async fn an_iter_and_a_date_make_an_iterative_task_numbered_and_listed() {
     assert_eq!(o.rows.len(), 1);
 }
 
+/// The words `iter` takes are TaskChampion's (`tw_shorthand_to_rrule`), with English beside them: each accepted and
+/// each refused here was run through the real `task` 3.6.0 on scratch data with the same answer.
+#[tokio::test]
+async fn iter_takes_the_words_task_takes_and_no_others() {
+    let mut r = Replica::new(LiveStorage::new());
+    let cfg = cfg();
+    let accepted = [
+        "s",
+        "se",
+        "sec",
+        "secs",
+        "second",
+        "seconds",
+        "secondly",
+        "mi",
+        "min",
+        "mins",
+        "minute",
+        "minutes",
+        "minutely",
+        "h",
+        "hr",
+        "hrs",
+        "hour",
+        "hours",
+        "hourly",
+        "d",
+        "day",
+        "days",
+        "daily",
+        "w",
+        "wk",
+        "wks",
+        "week",
+        "weeks",
+        "weekly",
+        "wkly",
+        "wkd",
+        "weekday",
+        "weekdays",
+        "weekdaily",
+        "wknd",
+        "weekend",
+        "weekends",
+        "weekendly",
+        "fortnight",
+        "fortnightly",
+        "sennight",
+        "biweekly",
+        "m",
+        "mo",
+        "mth",
+        "mths",
+        "mnths",
+        "month",
+        "months",
+        "monthly",
+        "bimonthly",
+        "q",
+        "qtr",
+        "qtrs",
+        "qrtr",
+        "qrtrs",
+        "quarter",
+        "quarters",
+        "quarterly",
+        "semiannual",
+        "y",
+        "yr",
+        "yrs",
+        "year",
+        "years",
+        "yearly",
+        "annual",
+        "biannual",
+        "biannually",
+        "biyearly",
+        "biyear",
+        "3wks",
+        "'2 weeks'",
+        "P2W",
+        "PT12H",
+        "annually",
+        "semiannually",
+    ];
+    for word in accepted {
+        let line = format!("add a iter:{word} iter_type:fixed due:tomorrow");
+        let res = run(&mut r, &cfg, &line).await;
+        assert!(matches!(res, CliResult::Changed { .. }), "{line}: {}", message(&res));
+    }
+    for word in [
+        "triweekly",
+        "bimonth",
+        "weekly2",
+        "mins2",
+        "secs1",
+        "fortnights",
+        "quarterlyy",
+    ] {
+        let line = format!("add a iter:{word} iter_type:fixed due:tomorrow");
+        let res = run(&mut r, &cfg, &line).await;
+        assert!(
+            message(&res).contains(&format!("Could not parse iteration value \"{word}\"")),
+            "{line}: {}",
+            message(&res)
+        );
+    }
+}
+
 #[tokio::test]
 async fn what_task_refuses_it_refuses_with_the_same_words() {
     let mut r = Replica::new(LiveStorage::new());
@@ -206,6 +315,59 @@ async fn done_completes_it_and_makes_the_next_under_a_uuid_derived_from_its_own(
         "annotations stay with the one they were made on"
     );
     assert!(next.end.is_none());
+}
+
+/// Every one of due, scheduled, wait and until that is set moves by the step of the first of due, scheduled and wait,
+/// as `task` 3.6.0 does (run on scratch data): a month from 10 December is 31 days, so until moves by 31 days too.
+#[tokio::test]
+async fn every_date_moves_by_the_same_step() {
+    let cfg = cfg();
+    let week = 7 * DAY;
+    for (line, step) in [
+        ("iter:weekly due:2030-12-10 scheduled:2030-12-08", week),
+        ("iter:weekly scheduled:2030-12-08", week),
+        ("iter:weekly scheduled:2030-12-08 wait:2030-12-05", week),
+        ("iter:weekly wait:2030-12-05", week),
+        ("iter:weekly due:2030-12-10 wait:2030-12-05", week),
+        (
+            "iter:monthly due:2030-12-10 scheduled:2030-12-08 wait:2030-12-05 until:2031-02-28",
+            31 * DAY,
+        ),
+    ] {
+        let mut r = Replica::new(LiveStorage::new());
+        run(&mut r, &cfg, &format!("add a iter_type:fixed {line}")).await;
+        let before = all(&mut r).await[0].clone();
+        run(&mut r, &cfg, &format!("{} done", before.uuid)).await;
+        let after = all(&mut r).await.into_iter().find(|f| f.status == "iterative").unwrap();
+        let moved = |d: Option<i64>| d.map(|d| d + step);
+        assert_eq!(
+            (after.due, after.scheduled, after.wait, after.until),
+            (
+                moved(before.due),
+                moved(before.scheduled),
+                moved(before.wait),
+                moved(before.until)
+            ),
+            "{line}"
+        );
+        assert!(line.contains("until") || after.until.is_none());
+    }
+
+    // Chained: the step is from the old due to a week after completing it, and the rest keep their distance.
+    let mut r = Replica::new(LiveStorage::new());
+    run(
+        &mut r,
+        &cfg,
+        "add a iter:weekly iter_type:chained due:2030-12-10 scheduled:2030-12-08 wait:2030-12-01",
+    )
+    .await;
+    let before = all(&mut r).await[0].clone();
+    run(&mut r, &cfg, &format!("{} done", before.uuid)).await;
+    let after = all(&mut r).await.into_iter().find(|f| f.status == "iterative").unwrap();
+    let step = after.due.unwrap() - before.due.unwrap();
+    assert!((after.due.unwrap() - (now() + week)).abs() < 60);
+    assert_eq!(after.scheduled, before.scheduled.map(|d| d + step));
+    assert_eq!(after.wait, before.wait.map(|d| d + step));
 }
 
 #[tokio::test]
