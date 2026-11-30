@@ -99,6 +99,11 @@ fun TaskInfo(store: Store, task: Row, onOpen: (String) -> Unit) {
     val udaTrees = remember(task.uuid, task.modified, rules) {
         stringUdas.zip(markdownTrees(stringUdas.map { task.extra.getValue(it) }, stringUdas, rules, stringUdas.map { task.uuid })).toMap()
     }
+    // A UDA's choice is a pill, showing its value as the transformations have it.
+    val pills = remember(task.uuid, task.modified, rules) {
+        val names = udaKeys.filter { choiceOf(defs.getValue(it).values, task.extra.getValue(it)) != null }
+        names.zip(pillTexts(names.map { task.extra.getValue(it) }, names, rules, names.map { task.uuid })).toMap()
+    }
     val noteTrees = remember(task.uuid, task.modified, rules) {
         markdownTrees(notes.map { it.text }, notes.map { "annotations" }, rules, notes.map { task.uuid })
     }
@@ -199,7 +204,7 @@ fun TaskInfo(store: Store, task: Row, onOpen: (String) -> Unit) {
             val tree = udaTrees[k]
             val choice = choiceOf(defs.getValue(k).values, task.extra.getValue(k))
             if (choice != null) {
-                ChoicePill(store, k, task.extra.getValue(k), choice)
+                ChoicePill(store, k, task.extra.getValue(k), choice, pills[k])
             } else if (tree != null) {
                 MarkdownView(tree, onToggle = { line -> store.go { tickBox(null, task.uuid, k, task.extra.getValue(k), line) } })
             } else {

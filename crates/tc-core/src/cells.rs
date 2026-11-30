@@ -188,6 +188,10 @@ pub struct Cell {
     /// front end; `-1` for a value not among them (a grey pill). None for any other cell, or an empty value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choice: Option<i64>,
+    /// A choice's words as the user's transformations have them (`in_progress` as `In Progress`), when a rule changed
+    /// them: what its pill says. The colour still follows `text`, the value stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl Cell {
@@ -321,11 +325,14 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
     if let (Some(ind), Some("indicator")) = (def.and_then(|d| d.indicator.as_deref()), col.format.as_deref()) {
         return Cell::text(ind);
     }
-    // One of its choices: a pill, coloured by where the value is among them.
+    // One of its choices: a pill, coloured by the value stored and where it is among them, its words as the user's
+    // transformations have them.
     if let Some(d) = def.filter(|d| !d.values.is_empty() && !raw.is_empty()) {
         let at = d.values.iter().position(|v| v == raw);
+        let shown = rules.words(&col.name, Some(&row.uuid), raw);
         return Cell {
             choice: Some(at.and_then(|i| i64::try_from(i).ok()).unwrap_or(-1)),
+            label: (shown != *raw).then_some(shown),
             ..Cell::text(raw)
         };
     }
@@ -783,6 +790,26 @@ mod tests {
         assert_eq!(at(""), None, "empty: nothing to draw");
         let free = one("mood", json!({ "extra": { "mood": "good" } }), ctx);
         assert_eq!(free.choice, None, "a UDA free to hold anything is text");
+        // A transformation changes what the pill says, not which choice it is.
+        let ctx = json!({
+            "udas": { "state": { "type": "string", "values": ["in_progress", "done"] } },
+            "transformations": [{ "kind": "case", "from": "snake", "to": "title", "fields": ["state"] }]
+        });
+        let cell = one("state", json!({ "extra": { "state": "in_progress" } }), ctx);
+        assert_eq!(
+            (cell.text.as_str(), cell.label.as_deref(), cell.choice),
+            ("in_progress", Some("In Progress"), Some(0))
+        );
+        let ctx = json!({
+            "udas": { "state": { "type": "string", "values": ["in_progress", "done"] } },
+            "transformations": [{ "match": "^(.*)$", "replace": "**$1** [↗](https://x.example/$1)", "fields": ["state"] }]
+        });
+        assert_eq!(
+            one("state", json!({ "extra": { "state": "done" } }), ctx)
+                .label
+                .as_deref(),
+            Some("done ↗")
+        );
     }
 
     #[test]

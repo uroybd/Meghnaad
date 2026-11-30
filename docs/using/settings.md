@@ -252,7 +252,9 @@ rules (in the terminal app, with its other settings problems).
 
 Only how a field is shown changes: the task, filters, `export`, editing and sync all see the text as you typed it. A
 description is drawn as Markdown only when a rule changed it. Where a rule changes how many lines a field has, its
-checkboxes are shown but can't be clicked. They apply to tables, the phone's cards, the task's details and, in the
+checkboxes are shown but can't be clicked. A UDA with a list of values (`uda.<name>.values`) is still drawn as a pill in
+the colour of the value stored; the pill says the value as your rules have it, by its words where a rule made Markdown of
+it. They apply to tables, the phone's cards, the task's details and, in the
 [terminal app](../terminal.md), report rows (where a link is a terminal hyperlink).
 
 ![The taskrc tab: the files as a tree on the left under + New, the main taskrc in the editor, and Apply under it](../screenshots/settings-taskrc.png)

@@ -105,6 +105,24 @@ pub fn is_plain(nodes: &[Node]) -> bool {
     }
 }
 
+/// What the tree reads as, without its marks: `**In** [FUL-1](https://…)` is `In FUL-1`. Line breaks and blocks are spaces.
+pub fn words(nodes: &[Node]) -> String {
+    fn walk(nodes: &[Node], out: &mut String) {
+        for n in nodes {
+            if let Some(s) = &n.s {
+                out.push_str(s);
+            }
+            if matches!(n.t, "br" | "p" | "li" | "h" | "q" | "pre") && !out.ends_with(' ') && !out.is_empty() {
+                out.push(' ');
+            }
+            walk(&n.c, out);
+        }
+    }
+    let mut out = String::new();
+    walk(nodes, &mut out);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The text with the checkbox on `line` flipped (`[ ]` to `[x]`, `[x]` to `[ ]`), or `None` when that line is not a checklist
 /// item (a line in a code block that looks like one is not).
 pub fn toggle(text: &str, line: usize) -> Option<String> {

@@ -388,6 +388,20 @@ fn dispatch(name: &str, a: &Args) -> Result<serde_json::Value, String> {
                 })
                 .collect::<Vec<_>>())
         }
+        // Some UDA values as their pills show them (`markdown`'s arguments, the fields required): each transformed, and
+        // where a rule made Markdown of it, the words that reads as.
+        "pill_text" => {
+            let texts = a.req::<Vec<String>>(0)?;
+            let fields = a.req::<Vec<String>>(1)?;
+            let rules = crate::transform::Rules::new(&a.opt::<Vec<crate::transform::Rule>>(2)?.unwrap_or_default());
+            let tasks = a.opt::<Vec<Option<String>>>(3)?.unwrap_or_default();
+            json!(texts
+                .iter()
+                .zip(&fields)
+                .enumerate()
+                .map(|(i, (t, f))| rules.words(f, tasks.get(i).and_then(|u| u.as_deref()), t))
+                .collect::<Vec<_>>())
+        }
         // What is wrong with the transformations, one line each; the second argument names the string UDAs.
         "transform_check" => json!(crate::transform::check(
             &a.req::<Vec<crate::transform::Rule>>(0)?,

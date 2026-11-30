@@ -473,6 +473,15 @@ impl Rules {
             .fold(Cow::Borrowed(text), |out, r| r.op.run(out))
     }
 
+    /// `field`'s `text` once transformed, as words for a pill (a UDA's choice): what any Markdown a rule made of it reads
+    /// as (`**In** [FUL-1](…)` is `In FUL-1`). Unchanged, it is the text as it is.
+    pub fn words(&self, field: &str, task: Option<&str>, text: &str) -> String {
+        match self.apply(field, task, text) {
+            Cow::Owned(shown) => markdown::words(&markdown::parse(&shown)),
+            Cow::Borrowed(same) => same.to_owned(),
+        }
+    }
+
     /// The Markdown tree of `field`'s `text` once transformed; none when it is only words. A description gets a tree
     /// only when a rule changed it, so one nobody transforms is shown as it always was. Where a rule changed how many
     /// lines there are, a checklist item's line no longer names a line of the stored text, so it is taken off and the

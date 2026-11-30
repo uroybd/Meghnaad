@@ -98,6 +98,22 @@ fun markdownTrees(
     return engineJson.decodeFromJsonElement(ListSerializer(ListSerializer(Md.serializer()).nullable), out)
 }
 
+/**
+ * Some UDA values as their pills show them (web `pillTexts`): each with the user's transformations run on it ([fields]: the
+ * UDA each is of, [tasks]: the task's UUID), by its words where a rule made Markdown of it.
+ */
+fun pillTexts(texts: List<String>, fields: List<String>, rules: List<Transformation>, tasks: List<String?>): List<String> {
+    if (texts.isEmpty() || rules.isEmpty()) return texts
+    val out = callHelper(
+        "pill_text",
+        JsonArray(texts.map(::JsonPrimitive)),
+        JsonArray(fields.map(::JsonPrimitive)),
+        transformationsJson(rules),
+        JsonArray(tasks.map { JsonPrimitive(it) }),
+    )
+    return engineJson.decodeFromJsonElement(ListSerializer(String.serializer()), out)
+}
+
 /** What is wrong with some transformations, one line each; [fields] are the string UDAs a rule may name. */
 fun transformProblems(rules: List<Transformation>, fields: List<String>): List<String> {
     if (rules.isEmpty()) return emptyList()

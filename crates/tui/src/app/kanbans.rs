@@ -29,6 +29,8 @@ pub struct Card {
     /// The fields that are one of a UDA's choices, by field name: where the value is among them, `-1` for none (spec
     /// 0034), drawn as a pill.
     pub choices: BTreeMap<String, i64>,
+    /// Of those, the ones whose words a transformation changed, by field name: what the pill says instead of the value.
+    pub pill_words: BTreeMap<String, String>,
     /// The fields that are a string UDA free to hold anything: past a few words, lines of their own.
     pub free: BTreeSet<String>,
     /// The swimlane it is in: the heading of its group in the report (a `/` in its sort); none without groups.
@@ -975,6 +977,12 @@ fn cards(r: &model::Report, keep: &[usize], cfg: &tc_core::taskrc::Config) -> Ve
                 .zip(cells)
                 .filter_map(|(n, c)| Some((n.clone(), c.choice?)))
                 .collect();
+            let pill_words = r
+                .names
+                .iter()
+                .zip(cells)
+                .filter_map(|(n, c)| Some((n.clone(), c.label.clone()?)))
+                .collect();
             Some(Card {
                 uuid: r.uuids.get(i)?.clone(),
                 id: r.ids.get(i).copied().flatten(),
@@ -982,6 +990,7 @@ fn cards(r: &model::Report, keep: &[usize], cfg: &tc_core::taskrc::Config) -> Ve
                 fields,
                 md,
                 choices,
+                pill_words,
                 free: free.clone(),
                 title_field: at.map(name).unwrap_or_default(),
                 style: r.styles.get(i).copied().unwrap_or_default(),

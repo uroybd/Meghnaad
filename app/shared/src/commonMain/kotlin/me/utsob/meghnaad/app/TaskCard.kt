@@ -273,7 +273,7 @@ internal fun Mark(
             Text(col.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = dim)
             val numeric = store.config?.config?.udas?.get(baseColumn(col.name))?.type == "numeric"
             when {
-                c.choice != null -> ChoicePill(store, col.name, c.text, c.choice)
+                c.choice != null -> ChoicePill(store, col.name, c.text, c.choice, c.label)
                 // One line of Markdown (a ticket key a transformation made a link) is drawn as it shows, its link kept.
                 c.blocks != null -> MarkdownView(c.blocks, color = colors.onSurface, size = 12.5.sp)
                 else -> Text(if (numeric) trimNumber(c.text) else c.text, fontSize = 12.5.sp, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -295,7 +295,7 @@ internal fun Mark(
         c.choice != null && !iconOnly -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             // Its label as the card's other fields have it, then the value as a pill (spec 0034).
             if (icons == null) Text(col.label.uppercase(), fontSize = 11.sp, letterSpacing = 0.6.sp, color = dim.copy(alpha = 0.75f)) else lead()
-            ChoicePill(store, col.name, c.text, c.choice)
+            ChoicePill(store, col.name, c.text, c.choice, c.label)
         }
         c.chips != null && !iconOnly -> FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             lead()

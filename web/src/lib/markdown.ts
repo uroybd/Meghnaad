@@ -39,6 +39,15 @@ export function trees(
     : callHelper<(MdNode[] | null)[]>('markdown', texts);
 }
 
+/**
+ * Some UDA values as their pills show them: each with the user's transformations run on it (`fields`: the UDA each is of,
+ * `tasks`: the task's UUID), by its words where a rule made Markdown of it.
+ */
+export function pillTexts(texts: string[], fields: string[], rules: Transformation[], tasks: string[]): string[] {
+  if (!texts.length || !rules.length) return texts;
+  return callHelper<string[]>('pill_text', texts, fields, rules, tasks);
+}
+
 /** What is wrong with some transformations, one line each; `fields` are the string UDAs a rule may name. */
 export function transformProblems(rules: Transformation[], fields: string[]): string[] {
   return rules.length ? callHelper<string[]>('transform_check', rules, fields) : [];

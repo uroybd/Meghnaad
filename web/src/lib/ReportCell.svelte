@@ -50,7 +50,7 @@
     >{#each c.chips as t (t)}<TagChip tag={t} active={activeTags.includes(t)} onclick={ontag} />{/each}</span
   >
 {:else if c.choice != null}
-  <ChoicePill name={col.name} value={c.text} choice={c.choice} />
+  <ChoicePill name={col.name} value={c.text} choice={c.choice} label={c.label} />
 {:else if c.blocks && inlineText(c.blocks) != null}
   <!-- One line of Markdown (a ticket key a transformation made a link): its words in line, beside a label. -->
   <span class="cap"><MarkdownNodes nodes={c.blocks[0]?.c ?? []} /></span>

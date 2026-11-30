@@ -253,6 +253,8 @@ fn card_lines(
             .choices
             .get(name)
             .map(|&at| theme::choice(name.split('.').next().unwrap_or(name), text, at, taskrc));
+        // What a pill says: the value, or its words as a transformation has them.
+        let said = c.pill_words.get(name).unwrap_or(text);
         let piece: Vec<Span> = if let Some(bar) = bar {
             let mut p = Vec::new();
             if !label.is_empty() {
@@ -264,7 +266,7 @@ fn card_lines(
             // A UDA: its label in bold, then its value, in line as a tag or a project is; a choice as its own pill.
             vec![
                 Span::styled(format!("{label} "), Style::new().add_modifier(Modifier::BOLD)).quiet(),
-                pill.map_or_else(|| Span::from(text.clone()), |style| theme::pill(text, style)),
+                pill.map_or_else(|| Span::from(text.clone()), |style| theme::pill(said, style)),
             ]
         } else if let Some(style) = pill {
             let head = symbol.map_or_else(|| label.clone(), str::to_owned);
@@ -272,7 +274,7 @@ fn card_lines(
             if !head.is_empty() {
                 p.push(Span::from(format!("{head} ")).quiet());
             }
-            p.push(theme::pill(text, style));
+            p.push(theme::pill(said, style));
             p
         } else {
             let head = symbol.map_or_else(|| label.clone(), str::to_owned);
@@ -865,6 +867,7 @@ mod tests {
                 ("fit".into(), "Fit".into(), "XL".into()),
             ],
             choices: BTreeMap::from([("size".to_owned(), 1), ("fit".to_owned(), -1)]),
+            pill_words: BTreeMap::new(),
             ..Default::default()
         };
         let span = |lines: &[Line], text: &str| {

@@ -38,6 +38,8 @@ data class Cell(
     val links: List<String>? = null,
     /** A UDA with choices: where its value is among them (its pill's colour); -1 for one not among them (a grey pill). */
     val choice: Int? = null,
+    /** A choice's words as the user's transformations have them, when a rule changed them: what its pill says. */
+    val label: String? = null,
 )
 
 enum class UrgencyLevel { Low, Mid, High, Crit }

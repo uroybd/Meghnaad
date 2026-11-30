@@ -9,7 +9,7 @@
   import { timeLog, visibleNotes } from './journal';
   import Description from './Description.svelte';
   import MarkdownNodes from './MarkdownNodes.svelte';
-  import { trees } from './markdown';
+  import { pillTexts, trees } from './markdown';
   import ProjectPath from './ProjectPath.svelte';
   import TagChip from './TagChip.svelte';
   import { describeRecur } from './recurrence';
@@ -78,6 +78,20 @@
       (() => {
         const names = udaKeys.filter((k) => defs[k].type === 'string');
         return trees(
+          names.map((k) => task.extra[k]),
+          names,
+          store.rules,
+          names.map(() => task.uuid),
+        ).map((t, i) => [names[i], t]);
+      })(),
+    ),
+  );
+  // A UDA's choice is a pill, showing its value as the transformations have it.
+  const pills = $derived(
+    Object.fromEntries(
+      (() => {
+        const names = udaKeys.filter((k) => choiceOf(defs[k].values, task.extra[k]) != null);
+        return pillTexts(
           names.map((k) => task.extra[k]),
           names,
           store.rules,
@@ -235,7 +249,14 @@
     {#each udaKeys as k (k)}
       <dt>{udaLabel(defs[k])}</dt>
       {#if choiceOf(defs[k].values, task.extra[k]) != null}
-        <dd><ChoicePill name={k} value={task.extra[k]} choice={choiceOf(defs[k].values, task.extra[k]) ?? -1} /></dd>
+        <dd>
+          <ChoicePill
+            name={k}
+            value={task.extra[k]}
+            label={pills[k]}
+            choice={choiceOf(defs[k].values, task.extra[k]) ?? -1}
+          />
+        </dd>
       {:else if udaTrees[k]}
         <dd class="md">
           <MarkdownNodes

@@ -1371,9 +1371,9 @@ fn task_info(f: &mut Frame, app: &App, info: &crate::info::Info, area: Rect) {
         let value: Vec<Line<'static>> = match &e.shown {
             Shown::Text(t) => t.lines().map(|l| Line::from(l.to_owned())).collect(),
             Shown::Dim(t) => vec![Line::from(t.clone()).quiet()],
-            Shown::Choice(name, v, at) => {
+            Shown::Choice(name, v, label, at) => {
                 vec![Line::from(theme::pill(
-                    v,
+                    label,
                     theme::choice(name, v, *at, &app.cfg.settings),
                 ))]
             }
@@ -1560,7 +1560,8 @@ pub fn report_table(
                 .iter()
                 .filter_map(|row| row.get(j))
                 .map(|c| {
-                    let w = c.text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+                    let shown = c.label.as_deref().unwrap_or(&c.text);
+                    let w = shown.lines().map(|l| l.chars().count()).max().unwrap_or(0);
                     // A pill is padded by a space each side.
                     w + if c.choice.is_some() { 2 } else { 0 }
                 })
@@ -1587,7 +1588,7 @@ pub fn report_table(
                     (None, Some(at)) => {
                         let name = r.names.get(j).map_or("", |n| n.split('.').next().unwrap_or(n));
                         vec![Line::from(theme::pill(
-                            &c.text,
+                            c.label.as_deref().unwrap_or(&c.text),
                             theme::choice(name, &c.text, at, &app.cfg.settings),
                         ))]
                     }

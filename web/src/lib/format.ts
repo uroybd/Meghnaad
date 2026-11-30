@@ -26,6 +26,8 @@ export interface Cell {
   links?: string[];
   /** A UDA with choices: where its value is among them (its pill's colour); -1 for one not among them (a grey pill). */
   choice?: number;
+  /** A choice's words as the user's transformations have them, when a rule changed them: what its pill says. */
+  label?: string;
 }
 
 export type UrgencyLevel = 'low' | 'mid' | 'high' | 'crit';
