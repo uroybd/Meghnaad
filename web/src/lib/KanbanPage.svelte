@@ -3,6 +3,7 @@
   // filters (`columnArgs`), so which task is where, in what order and with which fields is the engine's answer; a task
   // is in the first column that has it, and Other holds what the report picks and no column does. A card dropped on a
   // column runs that column's On move on it.
+  import CommandIcon from './CommandIcon.svelte';
   import { untrack } from 'svelte';
   import RepeatMark from './RepeatMark.svelte';
   import { runCli } from './api';
@@ -202,7 +203,7 @@
   const fieldsOf = (row: Cell[]) =>
     (board?.meta ?? [])
       .map((col, i) => ({ col, c: row[i], shape: shapeOf(col.name, row[i]) }))
-      .filter(({ col, c }) => col.name !== 'description' && c && c.text.trim() !== '');
+      .filter(({ col, c }) => col.name !== 'description' && c && (c.text.trim() !== '' || c.label != null));
   /** A card's wash takes the colour the table lays on the task's row (color.active, color.overdue, ..., as
    *  rule.precedence.color orders them); its ribbon is the priority, in the colour the taskrc gives it
    *  (color.uda.priority.H), as on every front end. */
@@ -333,9 +334,13 @@
     <dl>
       {#each fieldsOf(cs).filter((f) => f.shape !== 'text') as f (f.col.spec)}
         {@const Icon = iconsOn ? iconOf(f.col.name) : undefined}
-        <div class:badge={f.shape === 'pill'}>
+        <!-- A UDA's own icon (Appearance's udaIcons), in place of its label. -->
+        {@const own = iconsOn && !Icon ? store.appearance.udaIcons[f.col.name] : undefined}
+        <div class:badge={f.shape === 'pill' && !own}>
           {#if Icon}<dt class="ic" title={f.col.label}>
               <Icon size={13} /><span class="sr-only">{f.col.label}</span>
+            </dt>{:else if own}<dt class="ic" title={f.col.label}>
+              <CommandIcon name={own} size={13} blank /><span class="sr-only">{f.col.label}</span>
             </dt>{:else}<dt>{f.col.label}</dt>{/if}
           <dd class="{f.col.kind} {f.c.cls ?? ''}" style={priorityStyle(f.col.name, row)}>
             <ReportCell col={f.col} c={f.c} {row} entry={null} activeTags={[]} />

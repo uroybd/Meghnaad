@@ -6,22 +6,37 @@
   import { CDN } from './lucide';
   import { lucide } from './lucideLib.svelte';
 
-  /** Pick a Lucide icon by looking at it, or by its name. An empty value is no icon. */
-  let { value = $bindable(''), label = 'Icon' }: { value?: string; label?: string } = $props();
+  /**
+   * Pick a Lucide icon by looking at it, or by its name. An empty value is no icon. With `only`, just those icons are
+   * offered (a UDA's, which the terminal app draws from a table of its own), all at once, and no other name is taken.
+   */
+  let {
+    value = $bindable(''),
+    label = 'Icon',
+    only,
+  }: { value?: string; label?: string; only?: readonly string[] } = $props();
 
   /** How many are drawn at once: each one is fetched when it appears, so a broad search is cut short. */
-  const SHOWN = 48;
+  const SHOWN = $derived(only ? only.length : 48);
 
   let open = $state(false);
   let query = $state('');
   let search: HTMLInputElement | undefined = $state();
 
-  const matches = $derived(lucide.search(query));
+  const matches = $derived.by(() => {
+    if (!only) return lucide.search(query);
+    const words = query
+      .toLowerCase()
+      .split(/[\s-]+/)
+      .filter(Boolean);
+    const tags = (n: string) => lucide.catalog?.[n] ?? [];
+    return only.filter((n) => words.every((w) => n.includes(w) || tags(n).some((t) => t.toLowerCase().includes(w))));
+  });
   const shown = $derived(matches.slice(0, SHOWN));
-  const total = $derived(Object.keys(lucide.catalog ?? {}).length);
+  const total = $derived(only ? only.length : Object.keys(lucide.catalog ?? {}).length);
   /** What was typed, when it is an icon's name and the list of icons could not be had to check it against. */
   const typed = $derived(query.trim().toLowerCase());
-  const usable = $derived(ICON_NAME.test(typed) && !lucide.catalog);
+  const usable = $derived(!only && ICON_NAME.test(typed) && !lucide.catalog);
 
   async function toggle() {
     open = !open;
@@ -84,7 +99,9 @@
         {/each}
       </div>
       <p class="dim foot">
-        {#if lucide.catalogFailed}
+        {#if only}
+          {matches.length ? `${matches.length} found.` : 'Nothing is called that.'}
+        {:else if lucide.catalogFailed}
           The list of icons could not be fetched from {new URL(CDN).host}. Type an icon's name to use it.
         {:else if !lucide.catalog}
           Fetching the list of icons…

@@ -138,7 +138,7 @@ fun TaskCard(
     val bold = row.style?.bold == true
 
     val cells = columns.zip(rowCells)
-    val marks = cells.filter { (col, c) -> col.name != "description" && col.name != "id" && !(c.text.isEmpty() && c.notes.isNullOrEmpty() && c.chips.isNullOrEmpty()) }
+    val marks = cells.filter { (col, c) -> col.name != "description" && col.name != "id" && !(c.text.isEmpty() && c.label == null && c.notes.isNullOrEmpty() && c.chips.isNullOrEmpty()) }
     // A field that is a few lines, not a mark: Markdown in a UDA, or on a kanban any free-text UDA.
     val udas = store.config?.config?.udas.orEmpty()
     fun paragraph(col: Column, c: Cell) = if (kanban) cardShape(col.name, udas, c.text, c.blocks) == CardShape.Text else c.blocks != null && inlineText(c.blocks) == null
@@ -252,7 +252,8 @@ internal fun Mark(
     val dim = colors.onSurfaceVariant
     val icon = when (icons) {
         null -> markIcon(col)
-        true -> fieldIcon(col.name)
+        // A UDA's own icon (Appearance's `udaIcons`), in place of its label.
+        true -> fieldIcon(col.name) ?: store.appearance.udaIcons[baseColumn(col.name)]
         false -> null
     }
     val iconOnly = icons == null && col.format in ICON_ONLY
@@ -270,7 +271,8 @@ internal fun Mark(
             // A UDA: its label in bold, then its value, in line as a tag or a project is; a number without the zeros it
             // ends in, a choice as its own pill (spec 0034). One drawn as a progress bar is never this: it is the bar after
             // its label.
-            Text(col.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = dim)
+            if (icon != null) LucideIcon(icon, size = 13.dp, tint = dim.copy(alpha = 0.85f))
+            else Text(col.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = dim)
             val numeric = store.config?.config?.udas?.get(baseColumn(col.name))?.type == "numeric"
             when {
                 c.choice != null -> ChoicePill(store, col.name, c.text, c.choice, c.label)

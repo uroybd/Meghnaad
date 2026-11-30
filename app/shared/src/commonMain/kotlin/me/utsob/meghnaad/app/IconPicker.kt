@@ -41,9 +41,12 @@ import androidx.compose.ui.unit.sp
 /** How many are drawn at once: a broad search is cut short, and typing more narrows it. */
 private const val SHOWN = 48
 
-/** Pick a Lucide icon by looking at it, or by its name or what it is for ("cancel" finds the circled cross). An empty value is no icon (IconPicker.svelte). */
+/**
+ * Pick a Lucide icon by looking at it, or by its name or what it is for ("cancel" finds the circled cross). An empty value is no icon
+ * (IconPicker.svelte). With [only], just those are offered (a UDA's, which the terminal app draws too), all at once, and no other name is taken.
+ */
 @Composable
-fun IconPicker(value: String, onChange: (String) -> Unit, label: String = "Icon") {
+fun IconPicker(value: String, onChange: (String) -> Unit, label: String = "Icon", only: List<String>? = null) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(
         onClick = { open = true },
@@ -54,11 +57,15 @@ fun IconPicker(value: String, onChange: (String) -> Unit, label: String = "Icon"
     if (open) {
         var query by remember { mutableStateOf("") }
         LaunchedEffect(Unit) { LucideLib.load() }
-        val matches = if (LucideLib.loaded) searchIcons(LucideLib.tags, query) else emptyList()
-        val shown = matches.take(SHOWN)
+        val matches = when {
+            !LucideLib.loaded -> emptyList()
+            only != null -> searchIcons(only.associateWith { LucideLib.tags[it].orEmpty() }, query)
+            else -> searchIcons(LucideLib.tags, query)
+        }
+        val shown = if (only != null) matches else matches.take(SHOWN)
         val typed = query.trim().lowercase()
         // A name is taken as typed only while the list of icons is not there to check it against (the web's, when it cannot be fetched).
-        val usable = ICON_NAME.matches(typed) && !LucideLib.loaded
+        val usable = only == null && ICON_NAME.matches(typed) && !LucideLib.loaded
         AlertDialog(
             onDismissRequest = { open = false },
             title = { Text("Choose an icon") },
@@ -70,7 +77,7 @@ fun IconPicker(value: String, onChange: (String) -> Unit, label: String = "Icon"
                             if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && usable) { onChange(typed); open = false; true } else false
                         },
                         singleLine = true,
-                        placeholder = { Text(if (LucideLib.loaded) "Search ${LucideLib.names().size} icons" else "Search icons, or type a name", fontSize = 14.sp) },
+                        placeholder = { Text(if (LucideLib.loaded) "Search ${only?.size ?: LucideLib.names().size} icons" else "Search icons, or type a name", fontSize = 14.sp) },
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                     )
                     LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxWidth().heightIn(max = 260.dp)) {

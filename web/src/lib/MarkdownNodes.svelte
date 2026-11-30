@@ -2,6 +2,7 @@
   // Draws a tree from `tc_core::markdown`. Nothing is put into the page as HTML: every piece is an element made here, so
   // what a note says cannot add markup, and a link is only ever one the engine allowed (http, https, mailto).
   import MarkdownNodes from './MarkdownNodes.svelte';
+  import CommandIcon from './CommandIcon.svelte';
   import { ArrowUpRight } from './icons';
   import type { MdNode } from './markdown';
 
@@ -22,6 +23,7 @@
   {:else if n.t === 'i'}<em><MarkdownNodes nodes={n.c ?? []} {ontoggle} /></em>
   {:else if n.t === 'del'}<del><MarkdownNodes nodes={n.c ?? []} {ontoggle} /></del>
   {:else if n.t === 'code'}<code>{n.s}</code>
+  {:else if n.t === 'icon'}<span class="md-icon"><CommandIcon name={n.s} size={13} blank /></span>
   {:else if n.t === 'a'}<a class="link" href={n.href} target="_blank" rel="noopener noreferrer nofollow"
       ><MarkdownNodes nodes={n.c ?? []} {ontoggle} /><ArrowUpRight size={11} aria-hidden="true" /></a
     >
@@ -58,6 +60,10 @@
 {/each}
 
 <style>
+  .md-icon {
+    display: inline-flex;
+    vertical-align: -0.15em;
+  }
   p {
     margin: 0 0 0.4em;
   }

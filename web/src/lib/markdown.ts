@@ -68,6 +68,7 @@ export function inlineText(tree: MdNode[]): string | null {
   if (!p || rest.length || p.t !== 'p') return null;
   const words = (n: MdNode): string | null => {
     if (n.t === 'br' || (n.s ?? '').includes('\n')) return null;
+    if (n.t === 'icon') return '';
     let out = n.s ?? '';
     for (const c of n.c ?? []) {
       const w = words(c);

@@ -26,7 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -140,10 +145,14 @@ fun DescriptionText(
     val one = tree?.singleOrNull()?.takeIf { it.t == "p" }
     when {
         tree == null -> Text(text, modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-        one != null -> Text(
-            buildAnnotatedString { inlines(one.c, Look(color, fontSize, colors.onSurface.copy(alpha = 0.09f), colors.primary, false)) },
-            modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        )
+        one != null -> {
+            val look = Look(color, fontSize, colors.onSurface.copy(alpha = 0.09f), colors.primary, false)
+            Text(
+                buildAnnotatedString { inlines(one.c, look) },
+                modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+                inlineContent = icons(one.c, look),
+            )
+        }
         else -> MarkdownView(tree, modifier, color = color, size = fontSize)
     }
 }
@@ -154,9 +163,26 @@ fun toggledBox(text: String, line: Int): String? =
 
 private class Look(val color: Color, val size: TextUnit, val codeBackground: Color, val link: Color, val struck: Boolean)
 
+/** The icons in [nodes] (`:icon[git-branch]`), each drawn the size of the text around it, for a [Text]'s `inlineContent`. */
+@Composable
+private fun icons(nodes: List<Md>, look: Look): Map<String, InlineTextContent> {
+    val names = mutableSetOf<String>()
+    fun walk(ns: List<Md>) {
+        for (n in ns) if (n.t == "icon") n.s?.let { names += it } else walk(n.c)
+    }
+    walk(nodes)
+    val size = with(LocalDensity.current) { look.size.toDp() }
+    return names.associate { name ->
+        "icon:$name" to InlineTextContent(Placeholder(look.size, look.size, PlaceholderVerticalAlign.TextCenter)) {
+            LucideIcon(name, size = size, tint = look.color)
+        }
+    }
+}
+
 private fun AnnotatedString.Builder.inlines(nodes: List<Md>, look: Look) {
     for (n in nodes) when (n.t) {
         "text" -> append(n.s.orEmpty())
+        "icon" -> n.s?.let { appendInlineContent("icon:$it", " ") }
         "br" -> append('\n')
         "b" -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { inlines(n.c, look) }
         "i" -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(n.c, look) }
@@ -187,6 +213,7 @@ private fun Block(n: Md, look: Look, onToggle: ((Int) -> Unit)?) {
             fontSize = look.size,
             fontWeight = if (n.t == "h") FontWeight.Bold else null,
             textDecoration = if (look.struck) TextDecoration.LineThrough else null,
+            inlineContent = icons(n.c, look),
         )
         "ul", "ol" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             n.c.forEachIndexed { i, item -> Item(item, if (n.t == "ol") "${(n.n ?: 1) + i}." else "•", look, onToggle) }

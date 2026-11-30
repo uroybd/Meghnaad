@@ -10,18 +10,22 @@ use crate::theme;
 use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::num::NonZeroU16;
 use tc_core::markdown::Node;
 
 thread_local! {
     /// The links drawn this frame, in order: the words shown, and where they go.
     static LINKS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+    /// Whether an icon (`:icon[git-branch]`) is drawn as its Nerd Font glyph (`tui.nerdFont`), else as a symbol.
+    static NERD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Forget the links of the frame before; called as a frame starts.
-pub fn begin() {
+/// Forget the links of the frame before, and say how its icons are drawn (`nerd`: `tui.nerdFont`); called as a frame
+/// starts.
+pub fn begin(nerd: bool) {
     LINKS.with(|l| l.borrow_mut().clear());
+    NERD.with(|n| n.set(nerd));
 }
 
 /// The first link in `task` as it is drawn ([`links`]).
@@ -146,6 +150,13 @@ fn inlines(nodes: &[Node], style: Style, lines: &mut Vec<Vec<Span<'static>>>) {
         match n.t {
             "text" => push(lines, Span::styled(n.s.clone().unwrap_or_default(), style)),
             "br" => lines.push(Vec::new()),
+            // An icon by its Lucide name, as the cards draw a UDA's: one this app has no symbol for is left out.
+            "icon" => {
+                let nerd = NERD.with(Cell::get);
+                if let Some(symbol) = n.s.as_deref().and_then(|name| crate::kanban::uda_icon(name, nerd)) {
+                    push(lines, Span::styled(symbol, style));
+                }
+            }
             "b" => inlines(&n.c, style.add_modifier(Modifier::BOLD), lines),
             "i" => inlines(&n.c, style.add_modifier(Modifier::ITALIC), lines),
             "del" => inlines(&n.c, style.add_modifier(Modifier::CROSSED_OUT), lines),
@@ -316,8 +327,23 @@ mod tests {
     }
 
     #[test]
+    fn an_icon_is_its_symbol_or_its_nerd_font_glyph() {
+        let text = |nerd| {
+            begin(nerd);
+            lines(
+                &tc_core::markdown::parse(":icon[git-branch] main :icon[not-one] x"),
+                Style::new(),
+            )[0]
+            .to_string()
+        };
+        assert_eq!(text(false), "⤴ main  x");
+        assert_eq!(text(true), "\u{f062c} main  x");
+        begin(false);
+    }
+
+    #[test]
     fn a_tree_is_drawn_as_lines_with_its_link_underlined() {
-        begin();
+        begin(false);
         let drawn = lines(&tree("fix BOR-7 **now**"), Style::new());
         assert_eq!(text(&drawn), ["fix BOR-7 now"]);
         let link = drawn[0].spans.iter().find(|s| s.content == "BOR-7").unwrap();
@@ -343,7 +369,7 @@ mod tests {
 
     #[test]
     fn a_link_drawn_in_the_frame_becomes_an_osc_8_hyperlink() {
-        begin();
+        begin(false);
         let drawn = lines(&tree("see BOR-7"), Style::new());
         let mut buf = Buffer::empty(Rect::new(0, 0, 20, 1));
         Paragraph::new(drawn).render(buf.area, &mut buf);

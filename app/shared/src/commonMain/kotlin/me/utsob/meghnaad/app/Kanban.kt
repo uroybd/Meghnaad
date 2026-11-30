@@ -354,6 +354,7 @@ fun inlineText(tree: List<Md>): String? {
     val p = tree.singleOrNull()?.takeIf { it.t == "p" } ?: return null
     fun words(n: Md): String? {
         if (n.t == "br" || n.s?.contains('\n') == true) return null
+        if (n.t == "icon") return ""
         val out = StringBuilder(n.s ?: "")
         for (c in n.c) out.append(words(c) ?: return null)
         return out.toString()

@@ -4,7 +4,8 @@
 //!
 //! It is a small subset on purpose: paragraphs (a line break stays a line break, as in a comment on GitHub), `#` headings,
 //! `**bold**`, `*italic*` / `_italic_`, `~~strike~~`, `` `code` ``, fenced code, `[links](https://…)` and bare web
-//! addresses, bullet and numbered lists (nested), `- [ ]` / `- [x]` checklists, `>` quotes and `---`. Not: tables, images,
+//! addresses, bullet and numbered lists (nested), `- [ ]` / `- [x]` checklists, `>` quotes and `---`, and an icon by its
+//! Lucide name, `:icon[git-branch]` (Markdown's directive form; a front end draws it as it can). Not: tables, images,
 //! footnotes, HTML (it is shown as typed) and reference links. A link is only made to `http`, `https` or `mailto`.
 //!
 //! Nothing here can be made to run for long: the text is cut at [`MAX_CHARS`] (longer is shown as typed), nesting stops at
@@ -23,11 +24,11 @@ pub const MAX_DEPTH: usize = 6;
 const SCAN_BUDGET: usize = 200_000;
 
 /// One piece of a tree: a block (`p`, `h`, `ul`, `ol`, `li`, `q`, `pre`, `hr`) or an inline (`text`, `b`, `i`, `del`, `code`,
-/// `a`, `br`). Only what a kind uses is there.
+/// `a`, `br`, `icon`). Only what a kind uses is there.
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct Node {
     pub t: &'static str,
-    /// The text of `text`, `code` and `pre`.
+    /// The text of `text`, `code` and `pre`; the Lucide name of an `icon`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub s: Option<String>,
     /// What is inside.
@@ -108,7 +109,7 @@ pub fn is_plain(nodes: &[Node]) -> bool {
 /// What the tree reads as, without its marks: `**In** [FUL-1](https://…)` is `In FUL-1`. Line breaks and blocks are spaces.
 pub fn words(nodes: &[Node]) -> String {
     fn walk(nodes: &[Node], out: &mut String) {
-        for n in nodes {
+        for n in nodes.iter().filter(|n| n.t != "icon") {
             if let Some(s) = &n.s {
                 out.push_str(s);
             }
@@ -592,6 +593,17 @@ fn inlines(ch: &[char], depth: usize, budget: &Cell<usize>) -> Vec<Node> {
                     }
                 }
             }
+            ':' if starts(ch, i, ":icon[") => match icon_end(ch, i + 6) {
+                Some(end) => {
+                    flush(&mut buf, &mut out);
+                    out.push(Node::text("icon", ch[i + 6..end].iter().collect::<String>()));
+                    i = end + 1;
+                }
+                None => {
+                    buf.push(c);
+                    i += 1;
+                }
+            },
             '[' if depth < MAX_DEPTH => {
                 let link = bracket_end(ch, i, budget).and_then(|close| {
                     if ch.get(close + 1) != Some(&'(') {
@@ -712,6 +724,15 @@ fn inlines(ch: &[char], depth: usize, budget: &Cell<usize>) -> Vec<Node> {
     out
 }
 
+/// Where the `]` after an icon's name starting at `from` is: a name is lowercase letters and digits in words joined by
+/// `-` (`git-branch`), as Lucide's are, and no longer than 64.
+fn icon_end(ch: &[char], from: usize) -> Option<usize> {
+    let end = (from..ch.len().min(from + 65)).find(|j| ch[*j] == ']')?;
+    let name: String = ch[from..end].iter().collect();
+    let word = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    name.split('-').all(word).then_some(end)
+}
+
 fn starts(ch: &[char], at: usize, what: &str) -> bool {
     what.chars()
         .enumerate()
@@ -731,6 +752,7 @@ mod tests {
         match n.t {
             "text" => n.s.clone().unwrap_or_default(),
             "code" => format!("`{}`", n.s.clone().unwrap_or_default()),
+            "icon" => format!("icon<{}>", n.s.clone().unwrap_or_default()),
             "br" => "↵".into(),
             "hr" => "---".into(),
             "pre" => format!("pre[{}]", n.s.clone().unwrap_or_default()),
@@ -753,7 +775,7 @@ mod tests {
     fn inner(c: &[Node]) -> String {
         c.iter().map(one).collect::<Vec<_>>().join(
             if c.iter()
-                .all(|n| matches!(n.t, "text" | "code" | "br" | "b" | "i" | "del" | "a"))
+                .all(|n| matches!(n.t, "text" | "code" | "br" | "b" | "i" | "del" | "a" | "icon"))
             {
                 ""
             } else {
@@ -764,6 +786,34 @@ mod tests {
 
     fn md(text: &str) -> String {
         show(&parse(text))
+    }
+
+    #[test]
+    fn an_icon_by_its_lucide_name() {
+        assert_eq!(md(":icon[git-branch] main"), "p(icon<git-branch> main)");
+        assert_eq!(
+            md("[:icon[ticket] FUL-1](https://x.example/FUL-1)"),
+            "p(a<https://x.example/FUL-1>(icon<ticket> FUL-1))"
+        );
+        assert_eq!(md("**:icon[flag]** now"), "p(b(icon<flag>) now)");
+        // Not a name: as typed.
+        for typed in [
+            ":icon[Git]",
+            ":icon[]",
+            ":icon[a b]",
+            ":icon[-x]",
+            ":icon[x",
+            ":icons[x]",
+            "`:icon[x]`",
+        ] {
+            assert!(!md(typed).contains("icon<"), "{typed}");
+        }
+        assert!(!is_plain(&parse(":icon[x] y")));
+        assert_eq!(
+            words(&parse(":icon[git-branch] main")),
+            "main",
+            "a pill says its words, not the icon's name"
+        );
     }
 
     #[test]

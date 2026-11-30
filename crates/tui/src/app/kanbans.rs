@@ -962,8 +962,10 @@ fn cards(r: &model::Report, keep: &[usize], cfg: &tc_core::taskrc::Config) -> Ve
             let title = at.map(text).unwrap_or_default();
             let fields = (0..cells.len())
                 .filter(|j| Some(*j) != desc && Some(*j) != id)
+                // A pill a transformation filled in has no value of its own, only its words.
+                .filter(|&j| !text(j).is_empty() || cells.get(j).is_some_and(|c| c.label.is_some()))
                 .map(|j| (name(j), r.labels.get(j).cloned().unwrap_or_default(), text(j)))
-                .filter(|(_, _, t)| !t.is_empty() && *t != title)
+                .filter(|(_, _, t)| t.is_empty() || *t != title)
                 .collect();
             let md = r
                 .names

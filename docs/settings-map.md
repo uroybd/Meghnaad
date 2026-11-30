@@ -59,6 +59,9 @@ Each line is a page, a part of it (a heading), or a setting: its name as shown, 
       `tui.shading`. *Terminal only: the web and the phone follow the system's light or dark, and the taskrc's colours.*
     - Cards
       - Icons in cards: switch, `appearance.cardIcons`
+      - UDA icons, while Icons in cards is on: rows, one per UDA (an icon picker offering only the set in
+        `web/src/lib/udaIcons.json`, then its name), `appearance.udaIcons`. *The terminal's rows are inputs: the Lucide
+        name typed, shown with its symbol.*
       - Nerd Font: switch, `tui.nerdFont`; every icon the app draws comes from the terminal's Nerd Font (the card
         fields, the pages in the top bar and in the settings list). *Terminal only: the web and the phone draw Lucide
         icons.*

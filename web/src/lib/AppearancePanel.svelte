@@ -12,10 +12,12 @@
     type Progress,
     type Transformation,
   } from './appsettings';
+  import IconPicker from './IconPicker.svelte';
   import { ArrowDown, ArrowUp, Check, Plus, X } from './icons';
   import { transformProblems } from './markdown';
   import { store } from './store.svelte';
   import TaskColours from './TaskColours.svelte';
+  import UDA_ICON_SET from './udaIcons.json';
 
   /** There are edits not yet applied (the tab shows a dot). */
   let { ondirty }: { ondirty?: (dirty: boolean) => void } = $props();
@@ -34,6 +36,12 @@
   let rules = $state<RuleDraft[]>(untrack(() => toRules(saved)));
   let idFallback = $state(untrack(() => saved.idFallback));
   let cardIcons = $state(untrack(() => saved.cardIcons));
+  // The icon chosen for each UDA ('' for none, so a picker has something to bind to).
+  let udaIcons = $state<Record<string, string>>(untrack(() => ({ ...saved.udaIcons })));
+  /** Every UDA the taskrc defines, and any with an icon saved that is not defined (any more), so it can be taken off. */
+  const allUdas = $derived([
+    ...new Set([...Object.values(store.config?.config.udas ?? {}).map((u) => u.name), ...Object.keys(udaIcons)]),
+  ]);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let done = $state(false);
@@ -68,6 +76,7 @@
     transformations: rules.map(({ key, ...r }) => transformationJson(r)),
     idFallback,
     cardIcons,
+    udaIcons: Object.fromEntries(Object.entries(udaIcons).filter(([, icon]) => icon)),
   });
   // What the engine says is wrong with the rules (a pattern that does not compile, no fields, a field that is not text).
   const ruleProblems = $derived(transformProblems(current.transformations, stringUdas));
@@ -92,6 +101,7 @@
       rules = toRules(now);
       idFallback = now.idFallback;
       cardIcons = now.cardIcons;
+      udaIcons = { ...now.udaIcons };
     }
   });
 
@@ -148,6 +158,21 @@
     A card (a kanban's, and a report's on the phone) shows Taskwarrior's fields by an icon, not their report label: a
     flag for the priority, a clock for <code>due</code>, and so on.
   </p>
+  {#if cardIcons}
+    <p class="dim">
+      A UDA shows the icon chosen for it here, and one with none shows its label. The terminal app draws the same icon
+      in its Nerd Font, or as a symbol.
+    </p>
+    <ul class="udas">
+      {#each allUdas as name (name)}
+        <li>
+          <IconPicker bind:value={udaIcons[name]} label="Icon for {name}" only={UDA_ICON_SET} />
+          <span class="name">{name}</span>
+          {#if !udaIcons[name]}<span class="dim">its label</span>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   <h2 class="next">IDs</h2>
   <label class="pick">
@@ -198,7 +223,8 @@
   <p class="dim">
     Change how a text field is shown before it is drawn as Markdown: <em>Find and replace</em> turns
     <code>BOR-23434</code> into a link (<em>Match</em> is a regular expression, <em>Replace</em> may use
-    <code>$1</code> or <code>{'${name}'}</code>); <em>Change case</em> writes <code>in_progress</code> as
+    <code>$1</code> or <code>{'${name}'}</code>, and an icon, <code>:icon[ticket]</code>, from the set under Cards;
+    <code>^$</code> fills in an empty field); <em>Change case</em> writes <code>in_progress</code> as
     <code>In Progress</code>; <em>Trim spaces</em>, <em>Cut short</em> and <em>Add before and after</em> do what they
     say. Each runs only on the fields ticked, and with a <em>Condition</em> (a Taskwarrior filter, such as
     <code>project:FUL</code>) only on the tasks it matches. They run in order, on what the one before left. Only how a

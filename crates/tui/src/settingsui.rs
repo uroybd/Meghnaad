@@ -21,6 +21,8 @@ pub enum Act {
     CardIcons,
     NerdFont,
     IdFallback,
+    /// The icon a card shows for the UDA named (`appearance.udaIcons`).
+    UdaIcon(String),
     /// The numeric UDA's progress bar, on or off; its min and max.
     Progress(String),
     ProgressMin(String),
@@ -155,6 +157,24 @@ fn appearance(app: &App) -> Vec<Row> {
         Row::Hint("A symbol for each field, and a UDA as a badge, instead of the report's labels.".into()),
         Row::Switch(Act::NerdFont, "Nerd Font".into(), app.settings.nerd_font()),
         Row::Hint("Every icon from the terminal's Nerd Font: card fields, the pages, this list.".into()),
+    ]);
+    if app.settings.card_icons() {
+        rows.push(Row::Hint(
+            "A UDA's icon, by its Lucide name (git-branch, ticket, gauge…), in place of its label; empty: its label."
+                .into(),
+        ));
+        let icons = app.settings.uda_icons();
+        let nerd = app.settings.nerd_font();
+        let names: std::collections::BTreeSet<&String> = app.cfg.udas.keys().chain(icons.keys()).collect();
+        for name in names {
+            let value = icons.get(name).map_or_else(String::new, |i| {
+                crate::kanban::uda_icon(i, nerd)
+                    .map_or_else(|| format!("{i} (no symbol: its label)"), |s| format!("{s} {i}"))
+            });
+            rows.push(Row::Input(Act::UdaIcon(name.clone()), format!("  {name}"), value));
+        }
+    }
+    rows.extend([
         Row::Heading("IDs".into()),
         Row::Switch(
             Act::IdFallback,

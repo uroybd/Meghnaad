@@ -4,7 +4,7 @@
 //! result, not once per cell.
 
 use crate::helpers::{format_date, vague};
-use crate::markdown::Node;
+use crate::markdown::{self, Node};
 use crate::transform::{self, Rule, Rules};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -312,10 +312,10 @@ fn project_cell(project: Option<&str>, format: Option<&str>) -> Cell {
 
 /// UDA values for date-typed UDAs are stored as epoch seconds.
 fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
-    let Some(raw) = row.extra.get(&col.name) else {
-        return Cell::text("");
-    };
     let def = ctx.udas.get(&col.name);
+    let Some(raw) = row.extra.get(&col.name).filter(|v| !v.is_empty()) else {
+        return filled_cell(row, col, def, rules);
+    };
     if def.is_some_and(|d| d.kind == "date") || col.kind == "date" {
         return match raw.trim().parse::<f64>() {
             Ok(ts) if ts.is_finite() => date_cell(Some(ts as i64), col.format.as_deref(), ctx),
@@ -327,7 +327,7 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
     }
     // One of its choices: a pill, coloured by the value stored and where it is among them, its words as the user's
     // transformations have them.
-    if let Some(d) = def.filter(|d| !d.values.is_empty() && !raw.is_empty()) {
+    if let Some(d) = def.filter(|d| !d.values.is_empty()) {
         let at = d.values.iter().position(|v| v == raw);
         let shown = rules.words(&col.name, Some(&row.uuid), raw);
         return Cell {
@@ -347,6 +347,38 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
         cell.cls("multiline")
     } else {
         cell
+    }
+}
+
+/// A UDA with no value, as the user's transformations fill it in (a rule matching `^$`, under a condition), or empty.
+/// Filled, one with choices is a pill coloured as the choice that reads the same once transformed (grey for none), and
+/// a string is read as Markdown.
+fn filled_cell(row: &Row, col: &Col, def: Option<&Uda>, rules: &Rules) -> Cell {
+    let task = Some(row.uuid.as_str());
+    if !rules.applies(&col.name, task) || def.is_some_and(|d| d.kind == "date") || col.kind == "date" {
+        return Cell::text("");
+    }
+    let shown = rules.apply(&col.name, task, "");
+    if shown.is_empty() {
+        return Cell::text("");
+    }
+    if let Some(d) = def.filter(|d| !d.values.is_empty()) {
+        let words = markdown::words(&markdown::parse(&shown));
+        let at = d
+            .values
+            .iter()
+            .position(|v| !v.is_empty() && rules.words(&col.name, task, v) == words);
+        return Cell {
+            choice: Some(at.and_then(|i| i64::try_from(i).ok()).unwrap_or(-1)),
+            label: Some(words),
+            ..Cell::text(at.and_then(|i| d.values.get(i)).map_or("", String::as_str))
+        };
+    }
+    Cell {
+        blocks: def
+            .filter(|d| d.kind == "string")
+            .and_then(|_| rules.tree(None, task, &shown)),
+        ..Cell::text(shown.into_owned())
     }
 }
 
@@ -810,6 +842,59 @@ mod tests {
                 .as_deref(),
             Some("done ↗")
         );
+    }
+
+    #[test]
+    fn a_transformation_can_fill_in_an_empty_uda() {
+        let ctx = |rules: serde_json::Value| {
+            json!({
+                "udas": { "state": { "type": "string", "values": ["todo", "in_progress"] }, "note": { "type": "string" } },
+                "transformations": rules
+            })
+        };
+        let cell = |row: serde_json::Value, rules: serde_json::Value| {
+            let c = one("state", row, ctx(rules));
+            (c.text, c.label, c.choice)
+        };
+        let empty = json!({ "uuid": "u1", "extra": {} });
+        // Only `^$` (or one that matches nothing) reaches an empty value; `.+` needs something to match.
+        let fill = json!([{ "match": "^$", "replace": "in_progress", "fields": ["state"] },
+            { "kind": "case", "from": "snake", "to": "title", "fields": ["state"] }]);
+        assert_eq!(
+            cell(empty.clone(), fill),
+            ("in_progress".into(), Some("In Progress".into()), Some(1)),
+            "reads as a choice: its colour"
+        );
+        let other = json!([{ "match": "^$", "replace": "Later", "fields": ["state"] }]);
+        assert_eq!(
+            cell(empty.clone(), other),
+            (String::new(), Some("Later".into()), Some(-1)),
+            "no choice reads so: grey"
+        );
+        let plus = json!([{ "match": ".+", "replace": "Todo", "fields": ["state"] }]);
+        assert_eq!(cell(empty.clone(), plus), (String::new(), None, None));
+        // `^.*$` replaces a value and an empty one alike, once.
+        let any = json!([{ "match": "^.*$", "replace": "Done", "fields": ["state"] }]);
+        assert_eq!(cell(empty.clone(), any.clone()).1, Some("Done".into()));
+        assert_eq!(
+            cell(json!({ "uuid": "u1", "extra": { "state": "todo" } }), any).1,
+            Some("Done".into())
+        );
+        // Under a condition, only the tasks it matched.
+        let only = |uuid: &str| {
+            let mut r = json!([{ "match": "^$", "replace": "x", "fields": ["state"], "condition": "status:pending" }]);
+            r[0]["tasks"] = json!([uuid]);
+            r
+        };
+        assert_eq!(cell(empty.clone(), only("u1")).1, Some("x".into()));
+        assert_eq!(cell(empty.clone(), only("u2")).1, None);
+        // A string UDA filled in is read as Markdown, like a value.
+        let note = one(
+            "note",
+            empty,
+            ctx(json!([{ "match": "^$", "replace": "**none**", "fields": ["note"] }])),
+        );
+        assert_eq!((note.text.as_str(), note.blocks.unwrap()[0].c[0].t), ("**none**", "b"));
     }
 
     #[test]

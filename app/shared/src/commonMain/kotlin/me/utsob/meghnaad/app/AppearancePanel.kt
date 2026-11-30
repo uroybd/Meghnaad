@@ -80,6 +80,13 @@ class AppearanceState(private val store: Store) {
     var idFallback by mutableStateOf(saved.idFallback)
     var cardIcons by mutableStateOf(saved.cardIcons)
 
+    /** The icon chosen for each UDA (Appearance's `udaIcons`). */
+    val udaIcons = mutableStateMapOf<String, String>().also { it.putAll(saved.udaIcons) }
+
+    /** Every UDA the taskrc defines, and any with an icon saved that is not defined (any more), so it can be taken off. */
+    val allUdas: List<String>
+        get() = ((store.config?.config?.udas?.values?.map { it.name } ?: emptyList()) + udaIcons.keys).distinct()
+
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var done by mutableStateOf(false)
@@ -118,6 +125,7 @@ class AppearanceState(private val store: Store) {
             rules.map { it.rule() },
             idFallback,
             cardIcons,
+            udaIcons.filterValues { it.isNotEmpty() }.toMap(),
         )
 
     /** What the engine says is wrong with the rules (a pattern that does not compile, no fields, a field that is not text). */
@@ -141,6 +149,8 @@ class AppearanceState(private val store: Store) {
             rules.addAll(toRules(now))
             idFallback = now.idFallback
             cardIcons = now.cardIcons
+            udaIcons.clear()
+            udaIcons.putAll(now.udaIcons)
         }
     }
 
@@ -210,6 +220,16 @@ fun AppearancePanel(store: Store, state: AppearanceState) {
             Text("Icons in cards", fontSize = 15.sp)
         }
         Dim("A card (a report's, a kanban's) shows Taskwarrior's fields by an icon, not their report label, and a UDA as a pill of its label and value.")
+        if (state.cardIcons) {
+            Dim("A UDA shows the icon chosen for it here, and one with none shows its label. The terminal app draws the same icon in its Nerd Font, or as a symbol.")
+            for (name in state.allUdas) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconPicker(state.udaIcons[name].orEmpty(), { state.udaIcons[name] = it; state.done = false }, "Icon for $name", only = UDA_ICON_SET)
+                    Text(name, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                    if (state.udaIcons[name].isNullOrEmpty()) Dim("its label", size = 12)
+                }
+            }
+        }
 
         PartHeading("IDs")
         Row(

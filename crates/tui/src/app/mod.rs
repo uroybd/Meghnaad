@@ -156,6 +156,8 @@ pub enum PromptKind {
     KeysSearch,
     /// A progress bar's min (`true`) or max, for the UDA named (Settings → Appearance).
     Progress(String, bool),
+    /// The icon of the UDA named, by its Lucide name (Settings → Appearance).
+    UdaIcon(String),
     /// A kanban's setting, or what the Kanban page shows a kanban with.
     Kanban(KanbanEdit),
 }
@@ -171,6 +173,7 @@ impl PromptKind {
             PromptKind::Report => "report",
             PromptKind::Progress(_, true) => "min",
             PromptKind::Progress(_, false) => "max",
+            PromptKind::UdaIcon(_) => "icon",
             PromptKind::KeysSearch => "search keys",
             PromptKind::Kanban(e) => e.label(),
         }
@@ -186,6 +189,7 @@ impl PromptKind {
                 | PromptKind::Report
                 | PromptKind::KeysSearch
                 | PromptKind::Progress(..)
+                | PromptKind::UdaIcon(_)
                 | PromptKind::Kanban(KanbanEdit::Filter | KanbanEdit::Report | KanbanEdit::Since)
         )
     }
@@ -199,7 +203,7 @@ impl PromptKind {
             PromptKind::ReviewModify => Some("1 modify ".into()),
             PromptKind::Console | PromptKind::Filter | PromptKind::Report => Some(String::new()),
             PromptKind::Kanban(KanbanEdit::Filter | KanbanEdit::Text(KanbanRow::Filter(_))) => Some(String::new()),
-            PromptKind::Progress(..) | PromptKind::KeysSearch | PromptKind::Kanban(_) => None,
+            PromptKind::Progress(..) | PromptKind::UdaIcon(_) | PromptKind::KeysSearch | PromptKind::Kanban(_) => None,
         }
     }
 }

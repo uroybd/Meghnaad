@@ -291,6 +291,18 @@ class AppSettingsTest {
     }
 
     @Test
+    fun udaIconsAreReadAndSavedWithTheRestOfTheAppearance() {
+        val read = parseSettings("""{"appearance":{"udaIcons":{"vcs":"git-branch","bad":"Not One","n":3}}}""")
+        assertEquals(mapOf("vcs" to "git-branch"), read.appearance.udaIcons)
+        assertEquals(
+            listOf("appearance.udaIcons.bad: must be a Lucide icon name such as \"gauge\"", "appearance.udaIcons.n: must be a Lucide icon name such as \"gauge\""),
+            read.appearanceErrors,
+        )
+        val saved = serializeAppearance(parseSettings("{}").raw, Appearance(udaIcons = mapOf("vcs" to "git-merge")))
+        assertEquals(Json.parseToJsonElement("""{"appearance":{"udaIcons":{"vcs":"git-merge"}}}"""), Json.parseToJsonElement(saved))
+    }
+
+    @Test
     fun theIdFallbackIsReadAndSavedWithTheRestOfTheAppearance() {
         assertEquals(false, parseSettings("{}").appearance.idFallback)
         assertEquals(true, parseSettings("""{"appearance":{"idFallback":true}}""").appearance.idFallback)

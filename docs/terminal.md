@@ -107,7 +107,8 @@ default. The terminal app uses what it shares with the web app and the phone: `t
 command line, which you can also add, change and delete on the Settings page), `boards` ([Boards](using/terminal.md#boards)),
 `homepage` (the report or board it opens on, chosen on General), `appearance.idFallback` (a task with no ID
 shown by its short uuid rather than `-`, chosen on Appearance), `appearance.cardIcons` (a kanban's cards with their
-fields as symbols, chosen there too), `appearance.progress` (numeric UDAs drawn
+fields as symbols, chosen there too), `appearance.udaIcons` (a UDA's own icon on a card, typed by its Lucide name
+there: [Cards](using/settings.md#cards)), `appearance.progress` (numeric UDAs drawn
 in a report and on a kanban's cards as a bar with the number beside it, a line through the middle of the row, as on
 the web: [Progress bars](using/settings.md#progress-bars)),
 `appearance.transformations` (find and replace in a description, a note or a string UDA, drawn as Markdown in report

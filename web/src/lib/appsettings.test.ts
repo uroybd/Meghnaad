@@ -291,6 +291,22 @@ describe('appearance', () => {
     expect(JSON.parse(on)).toEqual({ appearance: { cardIcons: true } });
   });
 
+  it('reads and saves the icon chosen for each UDA', () => {
+    const { appearance, errors } = parseAppearance({ udaIcons: { vcs: 'git-branch', bad: 'Not An Icon', n: 3 } });
+    expect(appearance.udaIcons).toEqual({ vcs: 'git-branch' });
+    expect(errors).toEqual([
+      'appearance.udaIcons.bad: must be a Lucide icon name such as "gauge"',
+      'appearance.udaIcons.n: must be a Lucide icon name such as "gauge"',
+    ]);
+    expect(parseAppearance({ udaIcons: [] }).errors).toEqual([
+      'appearance.udaIcons must be an object: { "<uda>": "<icon>" }',
+    ]);
+    const text = serializeAppearance({}, { ...emptyAppearance(), udaIcons: { vcs: 'git-branch' } });
+    expect(JSON.parse(text)).toEqual({ appearance: { udaIcons: { vcs: 'git-branch' } } });
+    expect(sameAppearance(appearance, { ...appearance, udaIcons: { vcs: 'git-merge' } })).toBe(false);
+    expect(sameAppearance(appearance, structuredClone(appearance))).toBe(true);
+  });
+
   it('is kept when the rest of the settings are saved, and saved without touching them', () => {
     const raw = { homepage: { report: 'list' }, taskCommands: [{ name: 'a', command: 'done' }], keep: 1 };
     const text = serializeAppearance(raw, {
@@ -298,6 +314,7 @@ describe('appearance', () => {
       transformations: [],
       idFallback: false,
       cardIcons: false,
+      udaIcons: {},
     });
     expect(JSON.parse(text)).toEqual({ ...raw, appearance: { progress: { progress: { min: 0, max: 100 } } } });
     // None left leaves the key out.
@@ -320,7 +337,7 @@ describe('appearance', () => {
     expect(parseAppearance({ transformations: {} }).errors).toHaveLength(1);
     const text = serializeAppearance(
       {},
-      { progress: {}, transformations: [jira], idFallback: false, cardIcons: false },
+      { progress: {}, transformations: [jira], idFallback: false, cardIcons: false, udaIcons: {} },
     );
     expect(JSON.parse(text)).toEqual({ appearance: { transformations: [jira] } });
     expect(parseSettings(text).appearance.transformations).toEqual([jira]);

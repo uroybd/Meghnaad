@@ -369,6 +369,10 @@ impl App {
                 let name = name.clone();
                 self.prompt(PromptKind::Progress(name, low), &value.to_string());
             }
+            Act::UdaIcon(ref name) => {
+                let now = self.settings.uda_icons().get(name).cloned().unwrap_or_default();
+                self.prompt(PromptKind::UdaIcon(name.clone()), &now);
+            }
             Act::Rule(i) => self.rule_form(Some(i)),
             Act::AddRule => self.rule_form(None),
             Act::Command(i) => self.command_form(Some(i)),
@@ -423,6 +427,23 @@ impl App {
             self.status = format!("Edited {}: Ctrl+S applies it, u drops it.", self.settings_page.title());
         }
         self.sync_settings_row();
+    }
+
+    /// The icon of the UDA `name`, as typed: a name from the set the web and the phone offer, or nothing for its label.
+    pub(super) fn set_uda_icon(&mut self, name: &str, line: &str) -> Result<(), String> {
+        let icon = line.trim();
+        let mut icons = self.settings.uda_icons();
+        if icon.is_empty() {
+            icons.remove(name);
+        } else if crate::kanban::uda_icon(icon, false).is_none() {
+            return Err(format!(
+                "No icon called ‘{icon}’: one of the set, such as git-branch, ticket or gauge."
+            ));
+        } else {
+            icons.insert(name.to_owned(), icon.to_owned());
+        }
+        self.write_settings(|t| settings::with_uda_icons(t, &icons));
+        Ok(())
     }
 
     /// A progress bar's min (`low`) or max, as typed.

@@ -691,6 +691,152 @@ pub fn field_icon(name: &str, nerd: bool) -> Option<&'static str> {
     Some(if nerd { glyph } else { plain })
 }
 
+/// The icons a card may show for a UDA (`appearance.udaIcons`), by their Lucide names: the list the web and the phone
+/// offer (`web/src/lib/udaIcons.json`).
+pub const UDA_ICONS: &str = include_str!("../../../web/src/lib/udaIcons.json");
+
+/// The symbol a card shows for a UDA whose icon is `lucide` (`appearance.udaIcons`), as [`field_icon`] has one for each
+/// of Taskwarrior's fields: one column wide, or with `nerd` the Nerd Font glyph of the same icon (Material Design,
+/// `nf-md-*`). None for a name not in [`UDA_ICONS`]: the UDA then shows its label.
+pub fn uda_icon(lucide: &str, nerd: bool) -> Option<&'static str> {
+    let (plain, glyph) = match lucide {
+        "activity" => ("∿", "\u{f0430}"),                     // md-pulse
+        "alarm-clock" => ("◴", "\u{f0020}"),                  // md-alarm
+        "archive" => ("▭", "\u{f120e}"),                      // md-archive_outline
+        "arrow-down-to-line" => ("↧", "\u{f01da}"),           // md-download
+        "arrow-up-from-line" => ("↥", "\u{f0552}"),           // md-upload
+        "ban" => ("⊘", "\u{f073a}"),                          // md-cancel
+        "battery" => ("▮", "\u{f0079}"),                      // md-battery
+        "bell" => ("♪", "\u{f009c}"),                         // md-bell_outline
+        "blocks" => ("⊞", "\u{f0a66}"),                       // md-puzzle_outline
+        "book-open" => ("▥", "\u{f15d6}"),                    // md-book_open_page_variant_outline
+        "bookmark" => ("⊿", "\u{f00c3}"),                     // md-bookmark_outline
+        "bot" => ("☖", "\u{f167a}"),                          // md-robot_outline
+        "box" => ("▢", "\u{f03d7}"),                          // md-package_variant_closed
+        "braces" => ("{", "\u{f0169}"),                       // md-code_braces
+        "brain" => ("ʘ", "\u{f09d1}"),                        // md-brain
+        "briefcase" => ("▣", "\u{f0814}"),                    // md-briefcase_outline
+        "bug" => ("✱", "\u{f0a30}"),                          // md-bug_outline
+        "calendar" => ("▦", "\u{f00ed}"),                     // md-calendar
+        "camera" => ("◘", "\u{f0d5d}"),                       // md-camera_outline
+        "car" => ("◘", "\u{f010b}"),                          // md-car
+        "circle-alert" => ("!", "\u{f05d6}"),                 // md-alert_circle_outline
+        "circle-check" => ("✓", "\u{f05e1}"),                 // md-check_circle_outline
+        "circle-dot" => ("◉", "\u{f0ec3}"),                   // md-record_circle_outline
+        "circle-question-mark" => ("?", "\u{f0625}"),         // md-help_circle_outline
+        "clipboard-list" => ("▤", "\u{f10d5}"),               // md-clipboard_list_outline
+        "cloud" => ("☁", "\u{f0163}"),                        // md-cloud_outline
+        "cloud-download" => ("⇣", "\u{f0b7d}"),               // md-cloud_download_outline
+        "cloud-upload" => ("⇡", "\u{f0b7e}"),                 // md-cloud_upload_outline
+        "code" => ("‹", "\u{f0174}"),                         // md-code_tags
+        "code-xml" => ("‹", "\u{f05c0}"),                     // md-xml
+        "container" => ("▧", "\u{f0868}"),                    // md-docker
+        "cpu" => ("▪", "\u{f061a}"),                          // md-chip
+        "credit-card" => ("▬", "\u{f019b}"),                  // md-credit_card_outline
+        "database" => ("⛁", "\u{f1632}"),                     // md-database_outline
+        "diff" => ("±", "\u{f08aa}"),                         // md-file_compare
+        "dollar-sign" => ("$", "\u{f01c1}"),                  // md-currency_usd
+        "dumbbell" => ("╪", "\u{f01e6}"),                     // md-dumbbell
+        "eye" => ("◉", "\u{f06d0}"),                          // md-eye_outline
+        "file-code" => ("‹", "\u{f102b}"),                    // md-file_code_outline
+        "file-diff" => ("±", "\u{f08aa}"),                    // md-file_compare
+        "file-text" => ("▯", "\u{f09ee}"),                    // md-file_document_outline
+        "flag" => ("⚑", "\u{f023b}"),                         // md-flag
+        "flask-conical" => ("⏃", "\u{f0096}"),                // md-flask_outline
+        "folder" => ("▤", "\u{f024b}"),                       // md-folder
+        "folder-git" => ("▤", "\u{f0ccf}"),                   // md-source_repository
+        "folder-git-2" => ("▤", "\u{f0cd0}"),                 // md-source_repository_multiple
+        "gauge" => ("◔", "\u{f029a}"),                        // md-gauge
+        "git-branch" => ("⤴", "\u{f062c}"),                   // md-source_branch
+        "git-branch-minus" => ("⊖", "\u{f14cb}"),             // md-source_branch_minus
+        "git-branch-plus" => ("⊕", "\u{f14ca}"),              // md-source_branch_plus
+        "git-commit-horizontal" => ("●", "\u{f0718}"),        // md-source_commit
+        "git-commit-vertical" => ("●", "\u{f0718}"),          // md-source_commit
+        "git-compare" => ("⇆", "\u{eafd}"),                   // cod-git_compare
+        "git-compare-arrows" => ("⇆", "\u{eafd}"),            // cod-git_compare
+        "git-fork" => ("⑂", "\u{f04c1}"),                     // md-source_fork
+        "git-graph" => ("⋮", "\u{f104a}"),                    // md-graph_outline
+        "git-merge" => ("⋎", "\u{f062d}"),                    // md-source_merge
+        "git-merge-conflict" => ("✗", "\u{ec6e}"),            // cod-git_branch_conflicts
+        "git-pull-request" => ("⇄", "\u{ea64}"),              // cod-git_pull_request
+        "git-pull-request-arrow" => ("⇄", "\u{f04c2}"),       // md-source_pull
+        "git-pull-request-closed" => ("⊗", "\u{ebda}"),       // cod-git_pull_request_closed
+        "git-pull-request-create" => ("⊕", "\u{ebbc}"),       // cod-git_pull_request_create
+        "git-pull-request-create-arrow" => ("⊕", "\u{ebbc}"), // cod-git_pull_request_create
+        "git-pull-request-draft" => ("⇄", "\u{ebdb}"),        // cod-git_pull_request_draft
+        "globe" => ("◍", "\u{f059f}"),                        // md-web
+        "graduation-cap" => ("⌂", "\u{f1180}"),               // md-school_outline
+        "handshake" => ("⋈", "\u{f15a1}"),                    // md-handshake_outline
+        "hash" => ("#", "\u{f0423}"),                         // md-pound
+        "heart" => ("♡", "\u{f02d5}"),                        // md-heart_outline
+        "heart-pulse" => ("♥", "\u{f05f6}"),                  // md-heart_pulse
+        "hourglass" => ("⧗", "\u{f051f}"),                    // md-timer_sand
+        "house" => ("⌂", "\u{f06a1}"),                        // md-home_outline
+        "kanban" => ("▥", "\u{f1491}"),                       // md-view_week_outline
+        "layers" => ("≋", "\u{f09fe}"),                       // md-layers_outline
+        "leaf" => ("❧", "\u{f032a}"),                         // md-leaf
+        "lightbulb" => ("✦", "\u{f0336}"),                    // md-lightbulb_outline
+        "link" => ("⇠", "\u{f0339}"),                         // md-link_variant
+        "list-checks" => ("≡", "\u{f0756}"),                  // md-format_list_checks
+        "list-todo" => ("☐", "\u{f096a}"),                    // md-format_list_checkbox
+        "loader" => ("◌", "\u{f0772}"),                       // md-loading
+        "lock" => ("⚿", "\u{f0341}"),                         // md-lock_outline
+        "mail" => ("✉", "\u{f01f0}"),                         // md-email_outline
+        "map-pin" => ("⌖", "\u{f07d9}"),                      // md-map_marker_outline
+        "megaphone" => ("◁", "\u{f0b23}"),                    // md-bullhorn_outline
+        "message-square" => ("✎", "\u{f0365}"),               // md-message_outline
+        "milestone" => ("⚐", "\u{f023c}"),                    // md-flag_checkered
+        "moon" => ("☾", "\u{f0594}"),                         // md-weather_night
+        "music" => ("♪", "\u{f0387}"),                        // md-music_note
+        "octagon-alert" => ("⊛", "\u{f0ce6}"),                // md-alert_octagon_outline
+        "package" => ("▢", "\u{f03d6}"),                      // md-package_variant
+        "pause" => ("‖", "\u{f03e4}"),                        // md-pause
+        "pencil" => ("✎", "\u{f03eb}"),                       // md-pencil
+        "percent" => ("%", "\u{f03f0}"),                      // md-percent
+        "phone" => ("☏", "\u{f03f2}"),                        // md-phone
+        "plane" => ("✈", "\u{f001d}"),                        // md-airplane
+        "play" => ("▶", "\u{f040a}"),                         // md-play
+        "receipt" => ("▯", "\u{f0449}"),                      // md-receipt
+        "repeat" => ("↻", "\u{f0456}"),                       // md-repeat
+        "rocket" => ("⇧", "\u{f14df}"),                       // md-rocket_launch_outline
+        "rotate-ccw-clock" => ("↺", "\u{f02da}"),             // md-history
+        "route" => ("⤳", "\u{f0d20}"),                        // md-map_marker_path
+        "server" => ("≣", "\u{f048b}"),                       // md-server
+        "shield" => ("⛉", "\u{f0499}"),                       // md-shield_outline
+        "shield-check" => ("✓", "\u{f0cc8}"),                 // md-shield_check_outline
+        "shopping-cart" => ("⊻", "\u{f0111}"),                // md-cart_outline
+        "signal" => ("▁", "\u{f04a2}"),                       // md-signal
+        "siren" => ("⚠", "\u{f0bea}"),                        // md-alarm_light_outline
+        "sparkles" => ("✧", "\u{f0674}"),                     // md-creation
+        "square-check-big" => ("☑", "\u{f0135}"),             // md-checkbox_marked_outline
+        "square-kanban" => ("▥", "\u{f1487}"),                // md-view_column_outline
+        "star" => ("☆", "\u{f04d2}"),                         // md-star_outline
+        "sun" => ("☀", "\u{f05a8}"),                          // md-white_balance_sunny
+        "tag" => ("+", "\u{f04f9}"),                          // md-tag
+        "tags" => ("+", "\u{f12f7}"),                         // md-tag_multiple_outline
+        "target" => ("◎", "\u{f04fe}"),                       // md-target
+        "terminal" => ("›", "\u{f018d}"),                     // md-console
+        "test-tube" => ("⊥", "\u{f0668}"),                    // md-test_tube
+        "thumbs-down" => ("↓", "\u{f0512}"),                  // md-thumb_down_outline
+        "thumbs-up" => ("↑", "\u{f0514}"),                    // md-thumb_up_outline
+        "ticket" => ("▭", "\u{f0913}"),                       // md-ticket_outline
+        "ticket-check" => ("✓", "\u{f13aa}"),                 // md-ticket_confirmation_outline
+        "tickets" => ("▭", "\u{f0517}"),                      // md-ticket_account
+        "timer" => ("◷", "\u{f051b}"),                        // md-timer_outline
+        "trending-up" => ("↗", "\u{f0535}"),                  // md-trending_up
+        "undo-2" => ("↶", "\u{f054c}"),                       // md-undo
+        "user" => ("☺", "\u{f0013}"),                         // md-account_outline
+        "users" => ("☻", "\u{f0b58}"),                        // md-account_group_outline
+        "utensils" => ("⑂", "\u{f0a70}"),                     // md-silverware_fork_knife
+        "wallet" => ("▰", "\u{f0bdd}"),                       // md-wallet_outline
+        "workflow" => ("⊶", "\u{f199c}"),                     // md-sitemap_outline
+        "wrench" => ("⚒", "\u{f0be0}"),                       // md-wrench_outline
+        "zap" => ("↯", "\u{f140b}"),                          // md-lightning_bolt
+        _ => return None,
+    };
+    Some(if nerd { glyph } else { plain })
+}
+
 /// Swimlanes, from the report's own groups (a `/` in its sort, `project+/`): `heads` is the group heading above each of
 /// the report's tasks (`uuids`, in the report's order), `None` where a task continues the group above. The lanes, in the
 /// order their headings first come (a heading met again is the same lane), and the lane of each task. None without groups.
@@ -1026,6 +1172,23 @@ mod tests {
         assert_eq!(field_icon("due", false), Some("◷"));
         assert_eq!(field_icon("due", true), Some("\u{f0150}"));
         assert_eq!(field_icon("progressState", true), None);
+    }
+
+    #[test]
+    fn every_uda_icon_offered_has_a_symbol_and_a_glyph() {
+        let names: Vec<String> = serde_json::from_str(UDA_ICONS).unwrap();
+        assert!(names.len() > 40);
+        for n in &names {
+            let plain = uda_icon(n, false).unwrap_or_else(|| panic!("{n}: no symbol"));
+            assert_eq!(
+                ratatui::text::Span::from(plain).width(),
+                1,
+                "{n}: {plain} is not one column"
+            );
+            assert!(uda_icon(n, true).is_some());
+        }
+        assert_eq!(uda_icon("gauge", true), Some("\u{f029a}"));
+        assert_eq!(uda_icon("not-offered", false), None);
     }
 
     #[test]

@@ -247,6 +247,18 @@ impl AppSettings {
             .unwrap_or(false)
     }
 
+    /// `appearance.udaIcons`: the icon a card shows for a UDA, by the UDA's name, as a Lucide name (`gauge`), in place
+    /// of its label while `cardIcons` is on. One that is not text is left out.
+    pub fn uda_icons(&self) -> BTreeMap<String, String> {
+        self.raw
+            .pointer("/appearance/udaIcons")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+            .collect()
+    }
+
     /// `tui.nerdFont`: the terminal's font is a Nerd Font, so the icons (a card's fields, the pages in the top bar) are
     /// its glyphs, as the web app's icons are (off when absent, and when it is not `true` or `false`).
     pub fn nerd_font(&self) -> bool {
@@ -1006,6 +1018,20 @@ pub fn with_progress(text: &str, bars: &BTreeMap<String, Progress>) -> Result<St
     with_appearance(text, "progress", (!map.is_empty()).then_some(Value::Object(map)))
 }
 
+/// `text` with the icon a card shows for each UDA (`appearance.udaIcons`, a Lucide name each), and every other key as it
+/// was; none takes the key out.
+///
+/// # Errors
+///
+/// As [`with_commands`].
+pub fn with_uda_icons(text: &str, icons: &BTreeMap<String, String>) -> Result<String, SettingsError> {
+    let map: Map<String, Value> = icons
+        .iter()
+        .map(|(n, i)| (n.clone(), Value::String(i.clone())))
+        .collect();
+    with_appearance(text, "udaIcons", (!map.is_empty()).then_some(Value::Object(map)))
+}
+
 /// `text` with the field transformations (`appearance.transformations`), in order.
 ///
 /// # Errors
@@ -1554,6 +1580,25 @@ mod tests {
             bad.nerd_font_error().as_deref(),
             Some("tui.nerdFont must be true or false")
         );
+    }
+
+    #[test]
+    fn uda_icons_are_read_and_saved_with_the_rest_kept() {
+        let text = r#"{ "appearance": { "cardIcons": true, "udaIcons": { "vcs": "git-branch", "n": 3 } } }"#;
+        let s = AppSettings::parse(text).unwrap();
+        assert_eq!(
+            s.uda_icons(),
+            BTreeMap::from([("vcs".to_owned(), "git-branch".to_owned())])
+        );
+        let more = BTreeMap::from([
+            ("vcs".to_owned(), "git-merge".to_owned()),
+            ("size".to_owned(), "box".to_owned()),
+        ]);
+        let saved = AppSettings::parse(&with_uda_icons(text, &more).unwrap()).unwrap();
+        assert_eq!(saved.uda_icons(), more);
+        assert!(saved.card_icons());
+        let none = with_uda_icons(text, &BTreeMap::new()).unwrap();
+        assert!(!none.contains("udaIcons"));
     }
 
     #[test]

@@ -118,7 +118,8 @@ tags, dependencies, UDAs, "start now" and a first note.
 
 Notes and string UDAs are drawn as Markdown in the detail view and in reports (tables and, on Android, cards):
 paragraphs, `#` headings, `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` and fenced code, `[links](https://…)` and bare
-web addresses, nested bullet and numbered lists, `>` quotes and `---`. Not tables, images, footnotes or HTML; those show
+web addresses, nested bullet and numbered lists, `>` quotes, `---` and an icon by its Lucide name, `:icon[git-branch]`
+([the set](settings.md#cards)). Not tables, images, footnotes or HTML; those show
 as typed, and links are made only for `http`, `https` and `mailto`. Showing text never changes what is stored. A
 description is plain text unless one of your [transformations](settings.md#transformations) changes it; they can also
 turn words in a note or a UDA into links.

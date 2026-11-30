@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -150,7 +152,15 @@ data class Appearance(
     val idFallback: Boolean = false,
     /** `cardIcons`: a card (the report's, a kanban's) shows Taskwarrior's fields by an icon, and a UDA as a pill. */
     val cardIcons: Boolean = false,
+    /** `udaIcons`: the Lucide icon a card shows for a UDA, by the UDA's name, while `cardIcons` is on, in place of its label. */
+    val udaIcons: Map<String, String> = emptyMap(),
 )
+
+/** The icons a UDA may have (web/src/lib/udaIcons.json, copied by scripts/gen-lucide.mjs): the terminal app draws each too. */
+val UDA_ICON_SET: List<String> by lazy {
+    runCatching { engineJson.parseToJsonElement(readResource("/udaIcons.json") ?: "[]").jsonArray.map { it.jsonPrimitive.content } }
+        .getOrElse { emptyList() }
+}
 
 val DEFAULT_PROGRESS = Progress(0.0, 100.0)
 
@@ -165,11 +175,14 @@ fun parseAppearance(v: JsonElement?): Pair<Appearance, List<String>> {
     val idFallback = fallback ?: false
     val iconsValue = o["cardIcons"]
     val icons = (iconsValue as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
-    val flagErrors = fallbackErrors + if (iconsValue != null && icons == null) listOf("appearance.cardIcons must be true or false") else emptyList()
     val cardIcons = icons ?: false
-    val list = o["progress"] ?: return Appearance(transformations = rules, idFallback = idFallback, cardIcons = cardIcons) to ruleErrors + flagErrors
+    val (udaIcons, udaIconErrors) = parseUdaIcons(o["udaIcons"])
+    val flagErrors = fallbackErrors + (if (iconsValue != null && icons == null) listOf("appearance.cardIcons must be true or false") else emptyList()) +
+        udaIconErrors
+    val list = o["progress"]
+        ?: return Appearance(transformations = rules, idFallback = idFallback, cardIcons = cardIcons, udaIcons = udaIcons) to ruleErrors + flagErrors
     val bars = list as? JsonObject
-        ?: return Appearance(transformations = rules, idFallback = idFallback, cardIcons = cardIcons) to
+        ?: return Appearance(transformations = rules, idFallback = idFallback, cardIcons = cardIcons, udaIcons = udaIcons) to
             ruleErrors + flagErrors + PROGRESS_NOT_OBJECT
     val errors = (ruleErrors + flagErrors).toMutableList()
     val out = LinkedHashMap<String, Progress>()
@@ -186,7 +199,20 @@ fun parseAppearance(v: JsonElement?): Pair<Appearance, List<String>> {
         val bad = p.problem()
         if (bad != null) errors += "$at: $bad" else out[name] = p
     }
-    return Appearance(out, rules, idFallback, cardIcons) to errors
+    return Appearance(out, rules, idFallback, cardIcons, udaIcons) to errors
+}
+
+/** `appearance.udaIcons`: a Lucide name for each UDA, and what is wrong with the rest (appsettings.ts parseAppearance). */
+private fun parseUdaIcons(v: JsonElement?): Pair<Map<String, String>, List<String>> {
+    if (v == null) return emptyMap<String, String>() to emptyList()
+    val o = v as? JsonObject ?: return emptyMap<String, String>() to listOf("appearance.udaIcons must be an object: { \"<uda>\": \"<icon>\" }")
+    val out = LinkedHashMap<String, String>()
+    val errors = mutableListOf<String>()
+    for ((name, icon) in o) {
+        val s = (icon as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (s != null && ICON_NAME.matches(s)) out[name] = s else errors += "appearance.udaIcons.$name: must be a Lucide icon name such as \"gauge\""
+    }
+    return out to errors
 }
 
 /**
@@ -574,7 +600,8 @@ private fun withAppearance(raw: JsonObject, appearance: Appearance, read: Boolea
     val rules = appearance.transformations.isNotEmpty() || (there && was?.get("transformations") is JsonArray)
     val fallback = appearance.idFallback || (there && (was?.get("idFallback") as? JsonPrimitive)?.content?.toBooleanStrictOrNull() != null)
     val icons = appearance.cardIcons || (there && (was?.get("cardIcons") as? JsonPrimitive)?.content?.toBooleanStrictOrNull() != null)
-    if (bars || rules || fallback || icons || there) {
+    val udaIcons = appearance.udaIcons.isNotEmpty() || (there && was?.get("udaIcons") is JsonObject)
+    if (bars || rules || fallback || icons || udaIcons || there) {
         put(
             "appearance",
             buildJsonObject {
@@ -591,6 +618,7 @@ private fun withAppearance(raw: JsonObject, appearance: Appearance, read: Boolea
                 if (rules) put("transformations", transformationsJson(appearance.transformations))
                 if (fallback) put("idFallback", JsonPrimitive(appearance.idFallback))
                 if (icons) put("cardIcons", JsonPrimitive(appearance.cardIcons))
+                if (udaIcons) put("udaIcons", buildJsonObject { for ((k, i) in appearance.udaIcons) put(k, JsonPrimitive(i)) })
             },
         )
     }

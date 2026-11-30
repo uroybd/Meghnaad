@@ -167,6 +167,11 @@ export interface Appearance {
    * report label, and a UDA as a pill of its label and value.
    */
   cardIcons: boolean;
+  /**
+   * `udaIcons`: the Lucide icon a card shows for a UDA, by the UDA's name, while `cardIcons` is on, in place of its
+   * label. A UDA with none shows its label.
+   */
+  udaIcons: Record<string, string>;
 }
 
 export const emptyAppearance = (): Appearance => ({
@@ -174,6 +179,7 @@ export const emptyAppearance = (): Appearance => ({
   transformations: [],
   idFallback: false,
   cardIcons: false,
+  udaIcons: {},
 });
 
 export const DEFAULT_PROGRESS: Progress = { min: 0, max: 100 };
@@ -191,12 +197,16 @@ export function progressFraction(value: number, p: Progress): number {
   return Math.min(1, Math.max(0, (value - p.min) / (p.max - p.min)));
 }
 
+const sameIcons = (a: Record<string, string>, b: Record<string, string>) =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
+
 export function sameAppearance(a: Appearance, b: Appearance): boolean {
   const names = Object.keys(a.progress).sort();
   const other = Object.keys(b.progress).sort();
   return (
     a.idFallback === b.idFallback &&
     a.cardIcons === b.cardIcons &&
+    sameIcons(a.udaIcons, b.udaIcons) &&
     JSON.stringify(a.transformations) === JSON.stringify(b.transformations) &&
     names.join('\n') === other.join('\n') &&
     names.every((n) => a.progress[n].min === b.progress[n].min && a.progress[n].max === b.progress[n].max)
@@ -207,6 +217,7 @@ const ALIAS_ICONS_NOT_OBJECT = 'aliasIcons must be an object: { "<alias>": "<ico
 const NOT_SETTINGS = 'The settings must be a JSON object: { "taskCommands": [ … ] }';
 const APPEARANCE_NOT_OBJECT = 'appearance must be an object: { "progress": { … } }';
 const PROGRESS_NOT_OBJECT = 'appearance.progress must be an object: { "<uda>": { "min": 0, "max": 100 } }';
+const UDA_ICONS_NOT_OBJECT = 'appearance.udaIcons must be an object: { "<uda>": "<icon>" }';
 const TRANSFORMATIONS_NOT_LIST =
   'appearance.transformations must be a list: [ { "match": …, "replace": …, "fields": [ … ] } ]';
 
@@ -227,6 +238,13 @@ export function parseAppearance(v: unknown): { appearance: Appearance; errors: s
   const icons = (v as Record<string, unknown>).cardIcons;
   if (typeof icons === 'boolean') appearance.cardIcons = icons;
   else if (icons !== undefined) errors.push('appearance.cardIcons must be true or false');
+  const udaIcons = (v as Record<string, unknown>).udaIcons;
+  if (udaIcons !== undefined && !isObject(udaIcons)) errors.push(UDA_ICONS_NOT_OBJECT);
+  else if (udaIcons)
+    for (const [name, icon] of Object.entries(udaIcons)) {
+      if (typeof icon === 'string' && ICON_NAME.test(icon)) appearance.udaIcons[name] = icon;
+      else errors.push(`appearance.udaIcons.${name}: must be a Lucide icon name such as "gauge"`);
+    }
   const list = (v as Record<string, unknown>).progress;
   if (list === undefined) return { appearance, errors };
   if (!list || typeof list !== 'object' || Array.isArray(list)) {
@@ -638,6 +656,7 @@ function withAppearance(raw: Record<string, unknown>, appearance: Appearance, re
     out.transformations = appearance.transformations;
   if (appearance.idFallback || (there && typeof was.idFallback === 'boolean')) out.idFallback = appearance.idFallback;
   if (appearance.cardIcons || (there && typeof was.cardIcons === 'boolean')) out.cardIcons = appearance.cardIcons;
+  if (Object.keys(appearance.udaIcons).length || (there && isObject(was.udaIcons))) out.udaIcons = appearance.udaIcons;
   if (Object.keys(out).length || there) next.appearance = out;
   return next;
 }

@@ -186,6 +186,15 @@ card: a kanban's on the web, the phone and in the terminal app (as symbols there
 report's cards on the phone. It is `"appearance": { "cardIcons": true }` in `settings.json`; before 0.8.38 it was
 Kanban's `icons`, and a file that still has it is moved over when it is read.
 
+While it is on, each UDA can have an icon of its own, shown in place of its label; a UDA with none keeps its label. Pick
+it beside the UDA's name, from a set of about 130 Lucide icons chosen so the terminal app can draw each one: tickets and
+kanban for a tracker's keys, branches, commits, merges, pull requests and diffs for version control, and the everyday
+ones (a gauge, a flag, a person, a calendar). The web and the phone draw the Lucide icon; the terminal app draws the
+same icon from its Nerd Font (Material Design or VS Code's codicons) with **Nerd Font** on, or a one-column symbol
+without. It is `"appearance": { "udaIcons": { "vcs": "git-branch", "jira": "ticket" } }`; a name outside the set still
+draws on the web and the phone, and the terminal app shows the label for it. Lucide has no brand icons, so there is no
+Jira or GitHub logo: `ticket` and `git-branch` stand in.
+
 ### Progress bars
 
 Mark a numeric UDA as a progress bar and every report shows it as a bar, with the number beside it (in a table, and on the phone's task cards). Tick the UDA on the
@@ -256,6 +265,24 @@ checkboxes are shown but can't be clicked. A UDA with a list of values (`uda.<na
 the colour of the value stored; the pill says the value as your rules have it, by its words where a rule made Markdown of
 it. They apply to tables, the phone's cards, the task's details and, in the
 [terminal app](../terminal.md), report rows (where a link is a terminal hyperlink).
+
+A rule also runs on a UDA the task has no value for, as on an empty text, so it can fill one in: `^$` matches only the
+empty text, and `^.*$` any text, empty or not, once. The pattern is written bare, with no `/` around it (`/.+/` looks
+for slashes). With a condition, a field can say what a task's state means where nothing is stored:
+
+```json
+{ "match": "^$", "replace": "Todo", "fields": ["progressState"], "condition": "+PENDING" },
+{ "match": "^.*$", "replace": "Done", "fields": ["progressState"], "condition": "status:completed" }
+```
+
+A rule's replacement can also hold an icon, `:icon[name]`, with a name from the same set as the UDA icons under
+[Cards](#cards): `:icon[ticket] [$1](https://jira.example.com/browse/$1)` puts a ticket before the link. The web and
+the phone draw the Lucide icon, and the terminal app its Nerd Font glyph or symbol (a name it has none for is left out).
+A pill says only its words, without the icon.
+
+A UDA with a list of values filled in this way is a pill in the colour of the value that reads the same once your rules
+have run (`in_progress` for `In Progress`), or grey when none does. Only the shown text is filled: filters, sorting and
+`export` still see no value, and the task's details list only the fields it has.
 
 ![The taskrc tab: the files as a tree on the left under + New, the main taskrc in the editor, and Apply under it](../screenshots/settings-taskrc.png)
 

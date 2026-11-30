@@ -125,7 +125,7 @@ pub(crate) fn hints(text: &str) -> Line<'static> {
 }
 
 pub fn draw(f: &mut Frame, app: &App) {
-    md::begin();
+    md::begin(app.settings.nerd_font());
     screen(f, app);
     md::hyperlinks(f.buffer_mut());
 }

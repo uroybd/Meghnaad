@@ -292,6 +292,13 @@ impl App {
                 }
             }
             PromptKind::Kanban(edit) => return self.submit_kanban(p, *edit, line),
+            PromptKind::UdaIcon(name) => {
+                if let Err(e) = self.set_uda_icon(name, line) {
+                    self.status = e;
+                    self.reopen(p);
+                    return Action::None;
+                }
+            }
             PromptKind::Progress(name, low) => {
                 if let Err(e) = self.set_progress(name, *low, line) {
                     self.status = e;

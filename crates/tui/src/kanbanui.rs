@@ -144,11 +144,13 @@ fn column(f: &mut Frame, area: Rect, title: &str, here: bool) -> Rect {
     body.inner(Margin::new(1, 1))
 }
 
-/// How a card shows Taskwarrior's fields: by symbols (`appearance.cardIcons`), and those a Nerd Font's (`tui.nerdFont`).
-#[derive(Debug, Clone, Copy, Default)]
+/// How a card shows Taskwarrior's fields: by symbols (`appearance.cardIcons`), and those a Nerd Font's (`tui.nerdFont`);
+/// a UDA by the icon chosen for it (`appearance.udaIcons`, a Lucide name), else its label.
+#[derive(Debug, Clone, Default)]
 struct Icons {
     on: bool,
     nerd: bool,
+    udas: BTreeMap<String, String>,
 }
 
 impl Icons {
@@ -156,6 +158,7 @@ impl Icons {
         Icons {
             on: app.settings.card_icons(),
             nerd: app.settings.nerd_font(),
+            udas: app.settings.uda_icons(),
         }
     }
 }
@@ -173,7 +176,7 @@ const SHORT_TEXT: usize = 30;
 fn card_lines(
     c: &Card,
     width: usize,
-    icons: Icons,
+    icons: &Icons,
     bars: &BTreeMap<String, Progress>,
     taskrc: &BTreeMap<String, String>,
 ) -> Vec<Line<'static>> {
@@ -241,6 +244,7 @@ fn card_lines(
         // With icons: a symbol before the text, or a UDA as a badge (its label, then its value); else the label.
         let symbol = if icons.on {
             kanban::field_icon(name, icons.nerd)
+                .or_else(|| icons.udas.get(name).and_then(|i| kanban::uda_icon(i, icons.nerd)))
         } else {
             None
         };
@@ -257,8 +261,9 @@ fn card_lines(
         let said = c.pill_words.get(name).unwrap_or(text);
         let piece: Vec<Span> = if let Some(bar) = bar {
             let mut p = Vec::new();
-            if !label.is_empty() {
-                p.push(Span::from(format!("{label} ")).quiet());
+            let head = symbol.unwrap_or(label);
+            if !head.is_empty() {
+                p.push(Span::from(format!("{head} ")).quiet());
             }
             p.extend(bar);
             p
@@ -313,7 +318,7 @@ fn lane(f: &mut Frame, app: &App, area: Rect, title: &str, cards: &[Card], sel: 
     let width = usize::from(body.width.saturating_sub(4));
     let pieces: Vec<Vec<Line>> = cards
         .iter()
-        .map(|c| card_lines(c, width, icons, &app.progress, &app.cfg.settings))
+        .map(|c| card_lines(c, width, &icons, &app.progress, &app.cfg.settings))
         .collect();
     let height = |lines: &Vec<Line>| framed(lines.len());
     // From the first card that keeps the chosen one's bottom in sight.
@@ -504,7 +509,7 @@ fn swimlanes(
             let width = usize::from(areas.get(i).map_or(0, |a| a.width).saturating_sub(6));
             shown.then(|| {
                 cs.iter()
-                    .map(|c| card_lines(c, width, icons, &app.progress, &app.cfg.settings))
+                    .map(|c| card_lines(c, width, &icons, &app.progress, &app.cfg.settings))
                     .collect()
             })
         })
@@ -820,7 +825,11 @@ mod tests {
     use crate::app::kanbans::Card;
     use ratatui::{backend::TestBackend, Terminal};
 
-    const ON: Icons = Icons { on: true, nerd: false };
+    const ON: Icons = Icons {
+        on: true,
+        nerd: false,
+        udas: BTreeMap::new(),
+    };
 
     /// One column of `cards` drawn `w` by `h`, as text, a row each.
     fn column_rows(cards: &[Card], w: u16, h: u16) -> Vec<String> {
@@ -843,13 +852,13 @@ mod tests {
             ..Default::default()
         };
         let bars = BTreeMap::from([("progress".to_owned(), Progress { min: 0.0, max: 100.0 })]);
-        let lines: Vec<String> = card_lines(&c, 40, ON, &bars, &BTreeMap::new())
+        let lines: Vec<String> = card_lines(&c, 40, &ON, &bars, &BTreeMap::new())
             .iter()
             .map(ToString::to_string)
             .collect();
         assert_eq!(lines[1].trim_end(), "Progress ━━━━━───── 50");
         // Without a range it is the badge it was.
-        let plain: Vec<String> = card_lines(&c, 40, ON, &BTreeMap::new(), &BTreeMap::new())
+        let plain: Vec<String> = card_lines(&c, 40, &ON, &BTreeMap::new(), &BTreeMap::new())
             .iter()
             .map(ToString::to_string)
             .collect();
@@ -877,7 +886,7 @@ mod tests {
                 .find(|s| s.content.trim() == text)
                 .map(|s| s.style)
         };
-        let lines = card_lines(&c, 40, ON, &BTreeMap::new(), &BTreeMap::new());
+        let lines = card_lines(&c, 40, &ON, &BTreeMap::new(), &BTreeMap::new());
         assert_eq!(
             span(&lines, "M").and_then(|s| s.fg),
             Some(Color::Red),
@@ -885,14 +894,14 @@ mod tests {
         );
         assert_ne!(span(&lines, "XL").and_then(|s| s.fg), Some(Color::Red));
         let taskrc = BTreeMap::from([("color.uda.size.M".to_owned(), "green".to_owned())]);
-        let lines = card_lines(&c, 40, ON, &BTreeMap::new(), &taskrc);
+        let lines = card_lines(&c, 40, &ON, &BTreeMap::new(), &taskrc);
         assert_eq!(
             span(&lines, "M").and_then(|s| s.fg),
             Some(Color::Indexed(2)),
             "the taskrc's own colour wins"
         );
         // Without icons, the value is a pill after its label.
-        let lines = card_lines(&c, 40, Icons::default(), &BTreeMap::new(), &BTreeMap::new());
+        let lines = card_lines(&c, 40, &Icons::default(), &BTreeMap::new(), &BTreeMap::new());
         assert!(lines[1].to_string().contains("Size  M "), "{:?}", lines[1].to_string());
     }
 
@@ -908,13 +917,13 @@ mod tests {
         let short = card_lines(
             &card("call the plumber back"),
             60,
-            Icons::default(),
+            &Icons::default(),
             &BTreeMap::new(),
             &BTreeMap::new(),
         );
         assert_eq!(short.len(), 2, "beside its label: {short:?}");
         let long = card("call the plumber back about the leak in the hall");
-        let long = card_lines(&long, 60, Icons::default(), &BTreeMap::new(), &BTreeMap::new());
+        let long = card_lines(&long, 60, &Icons::default(), &BTreeMap::new(), &BTreeMap::new());
         assert_eq!(long[1].to_string(), "Notes", "past thirty, under its label");
     }
 
@@ -932,7 +941,7 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let lines = card_lines(&c, 40, Icons::default(), &BTreeMap::new(), &BTreeMap::new());
+        let lines = card_lines(&c, 40, &Icons::default(), &BTreeMap::new(), &BTreeMap::new());
         let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
         assert_eq!(text[0], "Fix FUL-7");
         assert_eq!(text[1].trim_end(), "Jira FUL-7");
@@ -955,7 +964,7 @@ mod tests {
             repeats,
             ..Default::default()
         };
-        let first = |c: &Card| card_lines(c, 40, Icons::default(), &BTreeMap::new(), &BTreeMap::new())[0].to_string();
+        let first = |c: &Card| card_lines(c, 40, &Icons::default(), &BTreeMap::new(), &BTreeMap::new())[0].to_string();
         assert_eq!(first(&c(Some(Repeats::Recurring))), "3 Rent ↻");
         assert_eq!(first(&c(Some(Repeats::Iterative))), "3 Rent ↪");
         assert_eq!(first(&c(None)), "3 Rent");
@@ -969,11 +978,62 @@ mod tests {
             fields: vec![("due".into(), "Due".into(), "2d".into())],
             ..Default::default()
         };
-        let line = |icons| card_lines(&c, 40, icons, &BTreeMap::new(), &BTreeMap::new())[1].to_string();
+        let line = |icons: Icons| card_lines(&c, 40, &icons, &BTreeMap::new(), &BTreeMap::new())[1].to_string();
         assert_eq!(line(ON).trim_end(), "◷ 2d");
-        assert_eq!(line(Icons { on: true, nerd: true }).trim_end(), "\u{f0150} 2d");
+        assert_eq!(
+            line(Icons {
+                on: true,
+                nerd: true,
+                ..Icons::default()
+            })
+            .trim_end(),
+            "\u{f0150} 2d"
+        );
         // The labels, with icons off, whatever the font.
-        assert_eq!(line(Icons { on: false, nerd: true }).trim_end(), "Due 2d");
+        assert_eq!(
+            line(Icons {
+                on: false,
+                nerd: true,
+                ..Icons::default()
+            })
+            .trim_end(),
+            "Due 2d"
+        );
+    }
+
+    #[test]
+    fn a_uda_with_an_icon_shows_it_in_place_of_its_label() {
+        let c = Card {
+            uuid: "u".into(),
+            title: "t".into(),
+            fields: vec![
+                ("estimate".into(), "Estimate".into(), "3".into()),
+                ("size".into(), "Size".into(), "M".into()),
+            ],
+            ..Default::default()
+        };
+        let udas = BTreeMap::from([
+            ("estimate".to_owned(), "gauge".to_owned()),
+            ("size".to_owned(), "nope".to_owned()),
+        ]);
+        let line = |icons: Icons| card_lines(&c, 60, &icons, &BTreeMap::new(), &BTreeMap::new())[1].to_string();
+        let on = |nerd| Icons {
+            on: true,
+            nerd,
+            udas: udas.clone(),
+        };
+        // An icon the terminal has no symbol for: the label, as with none.
+        assert_eq!(line(on(false)).trim_end(), "◔ 3  Size M");
+        assert_eq!(line(on(true)).trim_end(), "\u{f029a} 3  Size M");
+        assert_eq!(
+            line(Icons {
+                on: false,
+                nerd: true,
+                udas: udas.clone()
+            })
+            .trim_end(),
+            "Estimate 3  Size M"
+        );
     }
 
     #[test]
