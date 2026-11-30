@@ -224,11 +224,22 @@ fn card_lines(
             }
             continue;
         }
-        // One line of Markdown (a ticket key a transformation made a link): its label, then the line as drawn.
+        // With icons: a symbol before the text (a UDA's by its name, `jira` for `jira.short`), or a UDA as a badge (its
+        // label, then its value); else the label.
+        let symbol = if icons.on {
+            kanban::field_icon(name, icons.nerd).or_else(|| {
+                let base = name.split('.').next().unwrap_or(name);
+                icons.udas.get(base).and_then(|i| kanban::uda_icon(i, icons.nerd))
+            })
+        } else {
+            None
+        };
+        // One line of Markdown (a ticket key a transformation made a link): its symbol or label, then the line as drawn.
         if let Some(t) = tree {
             let mut p = Vec::new();
-            if !label.is_empty() {
-                p.push(Span::from(format!("{label} ")).quiet());
+            let head = symbol.unwrap_or(label);
+            if !head.is_empty() {
+                p.push(Span::from(format!("{head} ")).quiet());
             }
             p.extend(first_line(t));
             let w = p.iter().map(|s| s.content.chars().count()).sum::<usize>() + 2;
@@ -241,13 +252,6 @@ fn card_lines(
             line.push(Span::from("  "));
             continue;
         }
-        // With icons: a symbol before the text, or a UDA as a badge (its label, then its value); else the label.
-        let symbol = if icons.on {
-            kanban::field_icon(name, icons.nerd)
-                .or_else(|| icons.udas.get(name).and_then(|i| kanban::uda_icon(i, icons.nerd)))
-        } else {
-            None
-        };
         let badge = icons.on && symbol.is_none() && !label.is_empty();
         // A UDA with a progress range (`appearance.progress`): its label, then the bar, as in the table.
         let bar = bars.get(name).and_then(|p| crate::ui::progress_spans(text, *p));
@@ -1024,6 +1028,28 @@ mod tests {
         };
         // An icon the terminal has no symbol for: the label, as with none.
         assert_eq!(line(on(false)).trim_end(), "◔ 3  Size M");
+        // A value a transformation made Markdown (a link), and a column with a format (`jira.short`): the icon all the
+        // same.
+        let linked = Card {
+            fields: vec![("jira.short".into(), "Jira".into(), "FUL-1".into())],
+            md: BTreeMap::from([(
+                "jira.short".to_owned(),
+                tc_core::markdown::parse("[FUL-1](https://j.example/FUL-1)"),
+            )]),
+            ..c.clone()
+        };
+        let jira = Icons {
+            on: true,
+            nerd: false,
+            udas: BTreeMap::from([("jira".to_owned(), "ticket".to_owned())]),
+        };
+        let ticket = kanban::uda_icon("ticket", false).unwrap_or_default();
+        assert_eq!(
+            card_lines(&linked, 60, &jira, &BTreeMap::new(), &BTreeMap::new())[1]
+                .to_string()
+                .trim_end(),
+            format!("{ticket} FUL-1")
+        );
         assert_eq!(line(on(true)).trim_end(), "\u{f029a} 3  Size M");
         assert_eq!(
             line(Icons {
