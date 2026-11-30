@@ -166,7 +166,12 @@
     <ul class="udas">
       {#each allUdas as name (name)}
         <li>
-          <IconPicker bind:value={udaIcons[name]} label="Icon for {name}" only={UDA_ICON_SET} />
+          <!-- A UDA with no icon has none in the map: the picker's value can't be bound to undefined. -->
+          <IconPicker
+            bind:value={() => udaIcons[name] ?? '', (v) => (udaIcons[name] = v)}
+            label="Icon for {name}"
+            only={UDA_ICON_SET}
+          />
           <span class="name">{name}</span>
           {#if !udaIcons[name]}<span class="dim">its label</span>{/if}
         </li>

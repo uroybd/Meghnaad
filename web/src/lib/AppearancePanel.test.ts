@@ -18,8 +18,8 @@ afterEach(() => {
 
 const jira = { match: '\\b(BOR-\\d+)\\b', replace: '[$1](https://j.example/$1)', fields: ['description'] };
 
-function draw(transformations: unknown[] = []) {
-  store.appSettings = parseSettings(JSON.stringify({ appearance: { transformations } }));
+function draw(transformations: unknown[] = [], more: Record<string, unknown> = {}) {
+  store.appSettings = parseSettings(JSON.stringify({ appearance: { transformations, ...more } }));
   store.config = {
     colors: {},
     config: {
@@ -111,5 +111,27 @@ describe('the Transformations section', () => {
       { kind: 'case', from: 'any', to: 'title', fields: ['description'] },
       { kind: 'trim', fields: ['jira'] },
     ]);
+  });
+});
+
+describe('the Cards section', () => {
+  it('offers an icon for each UDA while card icons are on, none chosen yet', async () => {
+    draw([], { cardIcons: true });
+    const save = vi.spyOn(store, 'saveAppearance').mockResolvedValue();
+    const pick = button('Icon for jira: none, choose one');
+    expect(pick).toBeDefined();
+    pick.click();
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('.pop button')].find((b) => b.title === 'gauge')!.click();
+    flushSync();
+    expect(button('Icon for jira: gauge')).toBeDefined();
+    apply().click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+    expect((save.mock.calls[0][0] as Appearance).udaIcons).toEqual({ jira: 'gauge' });
+  });
+
+  it('offers none while card icons are off', () => {
+    draw();
+    expect(button('Icon for jira: none, choose one')).toBeUndefined();
   });
 });
