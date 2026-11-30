@@ -203,11 +203,24 @@ stores a JSON number as Taskwarrior writes a double (`0` as `0.000000`, `2.5` as
 
 ### Transformations
 
-Find and replace in a text field before it is drawn, so a ticket number can be shown as a link to the ticket. Each rule
-has a **Match** (a regular expression), a **Replace** (which may use `$1`, or `${name}` for a named group) and the
-**fields** it runs on, ticked: `description`, `annotations`, or any string UDA. There is no "all fields": a field no rule
-names is never searched. The result is drawn as [Markdown](tasks.md#notes-and-markdown), so the replacement can make a
-link, bold, code and so on.
+Change how a text field is shown before it is drawn, so a ticket number can be shown as a link to the ticket, or
+`in_progress` as `In Progress`. Each rule is a card of its own, with a **Kind** and the **fields** it runs on, ticked:
+`description`, `annotations`, or any string UDA. There is no "all fields": a field no rule names is never searched. The
+result is drawn as [Markdown](tasks.md#notes-and-markdown), so a rule can make a link, bold, code and so on.
+
+| Kind | `kind` | Takes | Does |
+| --- | --- | --- | --- |
+| Find and replace | `regex` (or none) | `match`, `replace` | Each match of the regular expression becomes the replacement, which may use `$1`, or `${name}` for a named group |
+| Change case | `case` | `from`, `to` | Rewrites the words written in the `from` style in the `to` case; other words are left alone |
+| Trim spaces | `trim` | | No space at either end, and each run of spaces inside a line made one (a line's indent is kept) |
+| Cut short | `truncate` | `length` | At most `length` characters, then `…` |
+| Add before and after | `affix` | `prefix`, `suffix` | Puts the text between them (an empty field stays empty) |
+
+For **Change case**, `from` is `any` (the default: any word in one of the four styles below), `snake` (`in_progress`),
+`kebab` (`wait-list`), `camel` (`inProgress`), `pascal` (`InProgress`), or `words`, which takes the whole text as one
+phrase split by spaces. `to` is `lower`, `upper`, `title`, `sentence` (each word joined by a space), or `camel`,
+`pascal`, `snake`, `kebab`, `constant`. A word only counts as `snake` or `kebab` when each part starts with a letter, so
+`BOR-23434` and `2026-11-30` are left as they are.
 
 ```json
 { "appearance": { "transformations": [
@@ -215,10 +228,16 @@ link, bold, code and so on.
 ] } }
 ```
 
-shows `fix BOR-23434` as `fix` and a link named `BOR-23434`. The rules run in order, each on what the one before left;
+shows `fix BOR-23434` as `fix` and a link named `BOR-23434`, and
+
+```json
+{ "kind": "case", "from": "snake", "to": "title", "fields": ["progressState"] }
+```
+
+shows `in_progress` as `In Progress`. The rules run in order, each on what the one before left;
 the arrows move a rule up and down. Patterns match as Taskwarrior's do, on the bytes of the text: `\w`, `\d` and `\b` are
-ASCII, and `(?i)` at the start makes a rule ignore case. A rule whose pattern does not compile, or that names a field that
-is not text, is reported under it and skipped; the others still run, and **Apply** waits until it is fixed.
+ASCII, and `(?i)` at the start makes a rule ignore case. A rule that can't run (a pattern that does not compile, a case
+with no `to`, a length of 0) or that names a field that is not text is reported in its card and skipped; the others still run, and **Apply** waits until it is fixed.
 
 A rule may also have a **Condition**, a Taskwarrior filter: it then runs only on the tasks the filter matches, so a key
 like `FUL-123` becomes a Jira link in `project:FUL` and stays text everywhere else. The filter means what it means to

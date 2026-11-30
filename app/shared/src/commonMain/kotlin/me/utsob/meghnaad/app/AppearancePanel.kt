@@ -1,5 +1,6 @@
 package me.utsob.meghnaad.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +34,25 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** A transformation as typed, with a key of its own for the list. */
-data class RuleDraft(val key: Int, val match: String, val replace: String, val fields: List<String>, val condition: String = "")
+data class RuleDraft(
+    val key: Int,
+    val match: String,
+    val replace: String,
+    val fields: List<String>,
+    val condition: String = "",
+    val kind: String = "regex",
+    val from: String = "any",
+    val to: String = "",
+    /** As typed, so a half-typed number is not lost. */
+    val length: String = "",
+    val prefix: String = "",
+    val suffix: String = "",
+) {
+    fun rule() = Transformation(
+        match, replace, fields, condition,
+        kind = kind, from = from, to = to, length = length.trim().toLongOrNull(), prefix = prefix, suffix = suffix,
+    ).normalized()
+}
 
 /**
  * How the app draws things, kept in `settings.json` (AppearancePanel.svelte): the numeric UDAs shown as progress bars, and
@@ -44,7 +65,13 @@ class AppearanceState(private val store: Store) {
     val draft = mutableStateMapOf<String, Pair<String, String>>().also { it.putAll(toDraft(saved)) }
 
     private var nextKey = 0
-    private fun toRules(a: Appearance) = a.transformations.map { RuleDraft(nextKey++, it.match, it.replace, it.fields, it.condition ?: "") }
+    private fun toRules(a: Appearance) = a.transformations.map {
+        RuleDraft(
+            nextKey++, it.match, it.replace, it.fields, it.condition ?: "",
+            kind = it.kind ?: "regex", from = it.from ?: "any", to = it.to ?: "", length = it.length?.toString() ?: "",
+            prefix = it.prefix ?: "", suffix = it.suffix ?: "",
+        )
+    }
 
     /** The transformations, in the order they run. */
     val rules = mutableStateListOf<RuleDraft>().also { it.addAll(toRules(saved)) }
@@ -88,13 +115,16 @@ class AppearanceState(private val store: Store) {
     private val current
         get() = Appearance(
             draft.keys.mapNotNull { n -> range(n)?.let { n to it } }.toMap(),
-            rules.map { Transformation(it.match, it.replace, it.fields, it.condition.trim().ifEmpty { null }) },
+            rules.map { it.rule() },
             idFallback,
             cardIcons,
         )
 
     /** What the engine says is wrong with the rules (a pattern that does not compile, no fields, a field that is not text). */
     val ruleProblems get() = transformProblems(current.transformations, stringUdas)
+
+    /** What the engine says is wrong with rule [i], without the `transformation 2: ` it starts with. */
+    fun problemsOf(i: Int, all: List<String>) = all.filter { it.startsWith("transformation ${i + 1}: ") }.map { it.substringAfter(": ") }
     val invalid get() = draft.keys.any { problem(it) != null } || ruleProblems.isNotEmpty()
     val edited get() = current != saved
 
@@ -155,6 +185,13 @@ class AppearanceState(private val store: Store) {
 /** A number as it is typed: `100`, not `100.0`. */
 fun numberText(d: Double): String = if (d == kotlin.math.floor(d) && kotlin.math.abs(d) < 1e15) d.toLong().toString() else d.toString()
 
+/** A part of the page: a rule above its heading, so where one part ends and the next starts is plain. */
+@Composable
+private fun PartHeading(title: String) {
+    HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
+    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearancePanel(store: Store, state: AppearanceState) {
@@ -164,7 +201,7 @@ fun AppearancePanel(store: Store, state: AppearanceState) {
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         TaskColours(store)
 
-        Text("Cards", Modifier.padding(top = 16.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        PartHeading("Cards")
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { state.cardIcons = !state.cardIcons; state.done = false },
             verticalAlignment = Alignment.CenterVertically,
@@ -174,7 +211,7 @@ fun AppearancePanel(store: Store, state: AppearanceState) {
         }
         Dim("A card (a report's, a kanban's) shows Taskwarrior's fields by an icon, not their report label, and a UDA as a pill of its label and value.")
 
-        Text("IDs", Modifier.padding(top = 16.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        PartHeading("IDs")
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { state.idFallback = !state.idFallback; state.done = false },
             verticalAlignment = Alignment.CenterVertically,
@@ -184,7 +221,7 @@ fun AppearancePanel(store: Store, state: AppearanceState) {
         }
         Dim("Off, a task with no ID shows - in the ID column, as task all does. Either way, copying the cell gives the whole uuid.")
 
-        Text("Progress bars", Modifier.padding(top = 16.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        PartHeading("Progress bars")
         Dim(
             "A numeric UDA shown as a bar in reports: empty at its minimum, full at its maximum. A value outside the range fills or " +
                 "empties the bar; a task with no value shows nothing. It is kept in this app's own settings.json, not in your taskrc.",
@@ -214,49 +251,92 @@ fun AppearancePanel(store: Store, state: AppearanceState) {
             }
         }
 
-        Text("Transformations", Modifier.padding(top = 16.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        PartHeading("Transformations")
         Dim(
-            "Find and replace in a text field before it is drawn, so BOR-23434 can become a link: the result is shown as Markdown. " +
-                "Match is a regular expression, Replace may use \$1 or \${name}, and each runs only on the fields ticked, and with a " +
-                "Condition (a Taskwarrior filter, such as project:FUL) only on the tasks it matches. They run in order, on what the one before " +
+            "Change how a text field is shown before it is drawn as Markdown: Find and replace turns BOR-23434 into a link (Match is " +
+                "a regular expression, Replace may use \$1 or \${name}); Change case writes in_progress as In Progress; Trim spaces, " +
+                "Cut short and Add before and after do what they say. Each runs only on the fields ticked, and with a Condition (a " +
+                "Taskwarrior filter, such as project:FUL) only on the tasks it matches. They run in order, on what the one before " +
                 "left. Only how a field is shown changes: the task, filters and exports keep what you typed.",
         )
         if (state.rules.isEmpty()) Dim("No transformations yet.")
+        val problems = state.ruleProblems
+        val mono = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
         state.rules.forEachIndexed { i, r ->
-            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}.", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    IconAction("arrow-up", "Move up", { state.moveRule(i, -1) }, size = 16.dp, enabled = i > 0)
-                    IconAction("arrow-down", "Move down", { state.moveRule(i, 1) }, size = 16.dp, enabled = i < state.rules.size - 1)
-                    IconAction("x", "Remove transformation ${i + 1}", { state.rules.removeAt(i); state.done = false }, size = 16.dp)
-                }
-                OutlinedTextField(
-                    r.match, { v -> state.edit(i) { it.copy(match = v) } }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Match") }, placeholder = { Text("\\b(BOR-\\d+)\\b") },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                )
-                OutlinedTextField(
-                    r.replace, { v -> state.edit(i) { it.copy(replace = v) } }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Replace") }, placeholder = { Text("[\$1](https://jira.example.com/browse/\$1)") },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                )
-                OutlinedTextField(
-                    r.condition, { v -> state.edit(i) { it.copy(condition = v) } }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Condition") }, placeholder = { Text("a filter, such as project:FUL (empty: every task)") },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                )
-                FlowRow {
-                    for (f in state.fieldsOf(r)) {
-                        val on = f in r.fields
-                        Row(Modifier.heightIn(min = 40.dp).clickable { state.pickField(i, f, !on) }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(on, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
-                            Text(f, Modifier.padding(end = 8.dp), fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+            val own = state.problemsOf(i, problems)
+            OutlinedCard(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                border = BorderStroke(1.dp, if (own.isEmpty()) colors.outlineVariant else colors.error),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Transformation ${i + 1}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        IconAction("arrow-up", "Move up", { state.moveRule(i, -1) }, size = 16.dp, enabled = i > 0)
+                        IconAction("arrow-down", "Move down", { state.moveRule(i, 1) }, size = 16.dp, enabled = i < state.rules.size - 1)
+                        IconAction("x", "Remove transformation ${i + 1}", { state.rules.removeAt(i); state.done = false }, size = 16.dp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Dim("Kind  ")
+                        Choice(TRANSFORM_KINDS.firstOrNull { it.first == r.kind }?.second ?: r.kind, TRANSFORM_KINDS.map { it.second }) { k ->
+                            state.edit(i) { it.copy(kind = TRANSFORM_KINDS[k].first) }
                         }
                     }
+                    when (r.kind) {
+                        "regex" -> {
+                            OutlinedTextField(
+                                r.match, { v -> state.edit(i) { it.copy(match = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text("Match") }, placeholder = { Text("\\b(BOR-\\d+)\\b") }, textStyle = mono,
+                            )
+                            OutlinedTextField(
+                                r.replace, { v -> state.edit(i) { it.copy(replace = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text("Replace") }, placeholder = { Text("[\$1](https://jira.example.com/browse/\$1)") }, textStyle = mono,
+                            )
+                        }
+                        "case" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Dim("From  ")
+                            Choice(CASE_FROM.firstOrNull { it.first == r.from }?.second ?: r.from, CASE_FROM.map { it.second }) { k ->
+                                state.edit(i) { it.copy(from = CASE_FROM[k].first) }
+                            }
+                            Dim("   To  ")
+                            Choice(CASE_TO.firstOrNull { it.first == r.to }?.second ?: "Choose…", CASE_TO.map { it.second }) { k ->
+                                state.edit(i) { it.copy(to = CASE_TO[k].first) }
+                            }
+                        }
+                        "truncate" -> OutlinedTextField(
+                            r.length, { v -> state.edit(i) { it.copy(length = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("Length (characters)") }, placeholder = { Text("40") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                        "affix" -> {
+                            OutlinedTextField(
+                                r.prefix, { v -> state.edit(i) { it.copy(prefix = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text("Before") }, textStyle = mono,
+                            )
+                            OutlinedTextField(
+                                r.suffix, { v -> state.edit(i) { it.copy(suffix = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text("After") }, textStyle = mono,
+                            )
+                        }
+                    }
+                    Dim("Fields")
+                    FlowRow {
+                        for (f in state.fieldsOf(r)) {
+                            val on = f in r.fields
+                            Row(Modifier.heightIn(min = 40.dp).clickable { state.pickField(i, f, !on) }, verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(on, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
+                                Text(f, Modifier.padding(end = 8.dp), fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        r.condition, { v -> state.edit(i) { it.copy(condition = v) } }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Condition") }, placeholder = { Text("a filter, such as project:FUL (empty: every task)") }, textStyle = mono,
+                    )
+                    own.forEach { Text(it, color = colors.error, fontSize = 13.sp) }
                 }
             }
         }
-        (state.ruleProblems + store.conditionErrors).forEach { Text(it, color = colors.error, fontSize = 13.sp) }
+        store.conditionErrors.forEach { Text(it, color = colors.error, fontSize = 13.sp) }
         OutlinedButton(onClick = state::addRule, modifier = Modifier.padding(bottom = 10.dp)) { LucideIcon("plus", size = 14.dp); Text("  Add a transformation") }
 
         state.error?.let { Text(it, color = colors.error, fontSize = 13.sp) }

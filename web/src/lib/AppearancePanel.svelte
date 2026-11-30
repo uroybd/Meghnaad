@@ -1,9 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import {
+    CASE_FROM,
+    CASE_TO,
     DEFAULT_PROGRESS,
     progressProblem,
     sameAppearance,
+    TRANSFORM_KINDS,
+    transformationJson,
     type Appearance,
     type Progress,
     type Transformation,
@@ -61,12 +65,7 @@
   const fieldsOf = (r: RuleDraft) => [...new Set(['description', 'annotations', ...stringUdas, ...r.fields])];
   const current = $derived<Appearance>({
     progress: Object.fromEntries(Object.keys(draft).map((n) => [n, range(n)])),
-    transformations: rules.map(({ match, replace, fields, condition }) => ({
-      match,
-      replace,
-      fields,
-      ...(condition?.trim() ? { condition: condition.trim() } : {}),
-    })),
+    transformations: rules.map(({ key, ...r }) => transformationJson(r)),
     idFallback,
     cardIcons,
   });
@@ -100,6 +99,10 @@
     done = false;
     rules.push({ match: '', replace: '', fields: ['description'], key: nextKey++ });
   }
+
+  /** What the engine says is wrong with rule `i`, without the `transformation 2: ` it starts with. */
+  const problemsOf = (i: number) =>
+    ruleProblems.filter((p) => p.startsWith(`transformation ${i + 1}: `)).map((p) => p.slice(p.indexOf(': ') + 2));
 
   function moveRule(i: number, by: number) {
     done = false;
@@ -136,7 +139,7 @@
 <section aria-label="Appearance settings">
   <TaskColours />
 
-  <h2>Cards</h2>
+  <h2 class="next">Cards</h2>
   <label class="pick">
     <input type="checkbox" bind:checked={cardIcons} onchange={() => (done = false)} />
     <span>Icons in cards</span>
@@ -146,7 +149,7 @@
     flag for the priority, a clock for <code>due</code>, and so on.
   </p>
 
-  <h2>IDs</h2>
+  <h2 class="next">IDs</h2>
   <label class="pick">
     <input type="checkbox" bind:checked={idFallback} onchange={() => (done = false)} />
     <span>Fall back to UUID.short when ID is missing (e.g. completed or deleted)</span>
@@ -193,92 +196,192 @@
 
   <h2 class="next">Transformations</h2>
   <p class="dim">
-    Find and replace in a text field before it is drawn, so <code>BOR-23434</code> can become a link: the result is
-    shown as Markdown. <em>Match</em> is a regular expression, <em>Replace</em> may use <code>$1</code> or
-    <code>{'${name}'}</code>, and each runs only on the fields ticked, and with a <em>Condition</em> (a Taskwarrior
-    filter, such as <code>project:FUL</code>) only on the tasks it matches. They run in order, on what the one before
-    left. Only how a field is shown changes: the task, filters and exports keep what you typed.
+    Change how a text field is shown before it is drawn as Markdown: <em>Find and replace</em> turns
+    <code>BOR-23434</code> into a link (<em>Match</em> is a regular expression, <em>Replace</em> may use
+    <code>$1</code> or <code>{'${name}'}</code>); <em>Change case</em> writes <code>in_progress</code> as
+    <code>In Progress</code>; <em>Trim spaces</em>, <em>Cut short</em> and <em>Add before and after</em> do what they
+    say. Each runs only on the fields ticked, and with a <em>Condition</em> (a Taskwarrior filter, such as
+    <code>project:FUL</code>) only on the tasks it matches. They run in order, on what the one before left. Only how a
+    field is shown changes: the task, filters and exports keep what you typed.
   </p>
   {#if rules.length}
     <ol class="rules" aria-label="Transformations">
       {#each rules as r, i (r.key)}
+        {@const kind = r.kind ?? 'regex'}
+        {@const problems = problemsOf(i)}
         <li>
-          <div class="rule-row">
-            <input
-              class="mono grow"
-              bind:value={r.match}
-              oninput={() => (done = false)}
-              aria-label="Match"
-              placeholder="\b(BOR-\d+)\b"
-              spellcheck="false"
-              autocomplete="off"
-              autocapitalize="off"
-            />
-            <input
-              class="mono grow"
-              bind:value={r.replace}
-              oninput={() => (done = false)}
-              aria-label="Replace"
-              placeholder="[$1](https://jira.example.com/browse/$1)"
-              spellcheck="false"
-              autocomplete="off"
-              autocapitalize="off"
-            />
-            <button
-              type="button"
-              class="ghost"
-              aria-label="Move up"
-              title="Move up"
-              disabled={i === 0}
-              onclick={() => moveRule(i, -1)}><ArrowUp size={15} /></button
-            >
-            <button
-              type="button"
-              class="ghost"
-              aria-label="Move down"
-              title="Move down"
-              disabled={i === rules.length - 1}
-              onclick={() => moveRule(i, 1)}><ArrowDown size={15} /></button
-            >
-            <button
-              type="button"
-              class="ghost"
-              aria-label="Remove transformation {i + 1}"
-              title="Remove"
-              onclick={() => ((rules = rules.filter((x) => x.key !== r.key)), (done = false))}><X size={15} /></button
-            >
-          </div>
-          <div class="fields" role="group" aria-label="Fields for transformation {i + 1}">
-            {#each fieldsOf(r) as f (f)}
-              <label class="pick">
-                <input
-                  type="checkbox"
-                  checked={r.fields.includes(f)}
-                  onchange={(e) => pickField(r, f, e.currentTarget.checked)}
-                />
-                <span class="name">{f}</span>
+          <fieldset class="rule" class:bad={problems.length > 0}>
+            <legend>Transformation {i + 1}</legend>
+            <div class="rule-head">
+              <label class="field kind">
+                <span>Kind</span>
+                <select
+                  value={kind}
+                  aria-label="Kind of transformation {i + 1}"
+                  onchange={(e) => {
+                    r.kind = e.currentTarget.value as typeof r.kind;
+                    r.from ??= 'any';
+                    r.to ??= '';
+                    r.prefix ??= '';
+                    r.suffix ??= '';
+                    done = false;
+                  }}
+                >
+                  {#each TRANSFORM_KINDS as [k, label] (k)}<option value={k}>{label}</option>{/each}
+                </select>
               </label>
-            {/each}
-          </div>
-          <input
-            class="mono condition"
-            bind:value={r.condition}
-            oninput={() => (done = false)}
-            aria-label="Condition for transformation {i + 1}"
-            placeholder="Condition: a filter, such as project:FUL (empty: every task)"
-            spellcheck="false"
-            autocomplete="off"
-            autocapitalize="off"
-          />
+              <div class="moves">
+                <button
+                  type="button"
+                  class="ghost"
+                  aria-label="Move up"
+                  title="Move up"
+                  disabled={i === 0}
+                  onclick={() => moveRule(i, -1)}><ArrowUp size={15} /></button
+                >
+                <button
+                  type="button"
+                  class="ghost"
+                  aria-label="Move down"
+                  title="Move down"
+                  disabled={i === rules.length - 1}
+                  onclick={() => moveRule(i, 1)}><ArrowDown size={15} /></button
+                >
+                <button
+                  type="button"
+                  class="ghost"
+                  aria-label="Remove transformation {i + 1}"
+                  title="Remove"
+                  onclick={() => ((rules = rules.filter((x) => x.key !== r.key)), (done = false))}
+                  ><X size={15} /></button
+                >
+              </div>
+            </div>
+            <div class="grid">
+              {#if kind === 'regex'}
+                <label class="field">
+                  <span>Match</span>
+                  <input
+                    class="mono"
+                    bind:value={r.match}
+                    oninput={() => (done = false)}
+                    aria-label="Match"
+                    placeholder="\b(BOR-\d+)\b"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocapitalize="off"
+                  />
+                </label>
+                <label class="field">
+                  <span>Replace</span>
+                  <input
+                    class="mono"
+                    bind:value={r.replace}
+                    oninput={() => (done = false)}
+                    aria-label="Replace"
+                    placeholder="[$1](https://jira.example.com/browse/$1)"
+                    spellcheck="false"
+                    autocomplete="off"
+                    autocapitalize="off"
+                  />
+                </label>
+              {:else if kind === 'case'}
+                <label class="field">
+                  <span>From</span>
+                  <select bind:value={r.from} onchange={() => (done = false)} aria-label="From">
+                    {#each CASE_FROM as [k, label] (k)}<option value={k}>{label}</option>{/each}
+                  </select>
+                </label>
+                <label class="field">
+                  <span>To</span>
+                  <select bind:value={r.to} onchange={() => (done = false)} aria-label="To">
+                    <option value="" disabled>Choose…</option>
+                    {#each CASE_TO as [k, label] (k)}<option value={k}>{label}</option>{/each}
+                  </select>
+                </label>
+              {:else if kind === 'truncate'}
+                <label class="field">
+                  <span>Length (characters)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    bind:value={r.length}
+                    oninput={() => (done = false)}
+                    aria-label="Length"
+                    placeholder="40"
+                  />
+                </label>
+              {:else if kind === 'affix'}
+                <label class="field">
+                  <span>Before</span>
+                  <input
+                    class="mono"
+                    bind:value={r.prefix}
+                    oninput={() => (done = false)}
+                    aria-label="Prefix"
+                    placeholder="**"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="field">
+                  <span>After</span>
+                  <input
+                    class="mono"
+                    bind:value={r.suffix}
+                    oninput={() => (done = false)}
+                    aria-label="Suffix"
+                    placeholder="**"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </label>
+              {/if}
+            </div>
+            <div class="field">
+              <span>Fields</span>
+              <div class="fields" role="group" aria-label="Fields for transformation {i + 1}">
+                {#each fieldsOf(r) as f (f)}
+                  <label class="pick">
+                    <input
+                      type="checkbox"
+                      checked={r.fields.includes(f)}
+                      onchange={(e) => pickField(r, f, e.currentTarget.checked)}
+                    />
+                    <span class="name">{f}</span>
+                  </label>
+                {/each}
+              </div>
+            </div>
+            <label class="field">
+              <span>Condition</span>
+              <input
+                class="mono"
+                bind:value={r.condition}
+                oninput={() => (done = false)}
+                aria-label="Condition for transformation {i + 1}"
+                placeholder="A filter, such as project:FUL (empty: every task)"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="off"
+              />
+            </label>
+            {#if problems.length}
+              <ul class="err" role="alert">
+                {#each problems as p, j (j)}<li>{p}</li>{/each}
+              </ul>
+            {/if}
+          </fieldset>
         </li>
       {/each}
     </ol>
   {:else}
     <p class="dim">No transformations yet.</p>
   {/if}
-  {#if ruleProblems.length || store.conditionErrors.length}
+  {#if store.conditionErrors.length}
     <ul class="err" role="alert">
-      {#each [...ruleProblems, ...store.conditionErrors] as p, i (i)}<li>{p}</li>{/each}
+      {#each store.conditionErrors as p, i (i)}<li>{p}</li>{/each}
     </ul>
   {/if}
   <button type="button" class="btn add" onclick={addRule}><Plus size={14} /> Add a transformation</button>
@@ -296,37 +399,87 @@
     margin: 0 0 10px;
   }
   h2.next {
-    margin-top: 24px;
+    margin-top: 28px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
   }
   .rules {
+    list-style: none;
     margin: 0 0 12px;
-    padding-left: 20px;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
-  .rule-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+  .rules > li {
+    display: block;
   }
-  .rule-row .grow {
-    flex: 1 1 200px;
+  .rule {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    padding: 8px 14px 14px;
+    margin: 0;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rule.bad {
+    border-color: var(--err);
+  }
+  legend {
+    font-weight: 600;
+    font-size: 13px;
+    padding: 0 6px;
+  }
+  .rule-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .moves {
+    display: flex;
+    gap: 2px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 8px 12px;
+  }
+  .grid:empty {
+    display: none;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .field > span {
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .field > input,
+  .field > select {
+    width: 100%;
+    background: var(--bg);
+  }
+  .field.kind {
+    min-width: 200px;
   }
   .fields {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 16px;
-    margin-top: 6px;
   }
   .fields .pick {
     min-width: 0;
   }
-  .condition {
-    width: 100%;
-    margin-top: 6px;
+  .rule ul.err {
+    margin: 0;
   }
   .add {
     margin-bottom: 16px;
@@ -343,7 +496,7 @@
     flex-direction: column;
     gap: 8px;
   }
-  li {
+  .udas li {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

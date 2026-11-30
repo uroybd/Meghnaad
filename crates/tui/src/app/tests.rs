@@ -565,13 +565,46 @@ fn a_column_and_a_transformation_are_made_in_their_forms() {
     };
     assert_eq!(
         f.fields.iter().map(|x| x.label).collect::<Vec<_>>(),
-        ["Match", "Replace", "Fields", "Condition"]
+        ["Kind", "Match", "Replace", "Fields", "Condition"]
     );
-    assert_eq!(f.fields[2].text(), "description", "it starts on the description");
-    f.fields[0].input = Input::new("(unclosed");
-    assert!(app.form_problems(&f)[0].is_some(), "the pattern is checked");
-    f.fields[0].input = Input::new(r"\b(BOR-\d+)\b");
-    assert_eq!(app.form_problems(&f), vec![None, None, None, None]);
+    assert_eq!(f.fields[0].text(), "regex");
+    assert_eq!(f.fields[3].text(), "description", "it starts on the description");
+    f.fields[1].input = Input::new("(unclosed");
+    assert!(app.form_problems(&f)[1].is_some(), "the pattern is checked");
+    f.fields[1].input = Input::new(r"\b(BOR-\d+)\b");
+    assert_eq!(app.form_problems(&f), vec![None, None, None, None, None]);
+}
+
+#[test]
+fn a_transformations_form_follows_the_kind_typed() {
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let mut app = app();
+    app.rule_form(None);
+    let labels = |app: &App| match &app.mode {
+        Mode::SettingsForm(f) => f.fields.iter().map(|x| x.label).collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    // Typing a kind in full brings its boxes; the fields and the condition stay.
+    app.key(ctrl('u'));
+    typing(&mut app, "case");
+    assert_eq!(labels(&app), ["Kind", "From", "To", "Fields", "Condition"]);
+    let Mode::SettingsForm(f) = &app.mode else {
+        panic!("the form");
+    };
+    assert_eq!((f.fields[1].text(), f.fields[3].text()), ("any", "description"));
+    assert_eq!(
+        app.form_problems(f)[1].as_deref(),
+        Some("to must be one of lower, upper, title, sentence, camel, pascal, snake, kebab, constant")
+    );
+    app.key(ctrl('u'));
+    typing(&mut app, "trim");
+    assert_eq!(labels(&app), ["Kind", "Fields", "Condition"]);
+    app.key(ctrl('u'));
+    typing(&mut app, "truncate");
+    assert_eq!(labels(&app), ["Kind", "Length", "Fields", "Condition"]);
+    app.key(ctrl('u'));
+    typing(&mut app, "affix");
+    assert_eq!(labels(&app), ["Kind", "Prefix", "Suffix", "Fields", "Condition"]);
 }
 
 #[test]

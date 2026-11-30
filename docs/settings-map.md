@@ -65,8 +65,10 @@ Each line is a page, a part of it (a heading), or a setting: its name as shown, 
     - IDs
       - The short uuid when a task has no ID: switch, `appearance.idFallback`
     - Progress bars: rows, one per numeric UDA (switch, then min and max inputs), `appearance.progress`
-    - Transformations: rows (match, replace, the fields it applies to as switches, condition; move up and down),
-      `appearance.transformations`. *The terminal's form takes the fields as words (`description project`), and has no
+    - Transformations: rows, each a form in a card of its own (kind as a choice of `regex`, `case`, `trim`, `truncate`,
+      `affix`; then what the kind takes: match and replace, from and to as choices, length, or prefix and suffix; the
+      fields it applies to as switches; condition; move up and down), `appearance.transformations`. *The terminal's form
+      takes the kind and the fields as words (`description project`), its boxes follow the kind typed, and it has no
       moving yet.*
   - **Keybindings**
     - Search keys: input

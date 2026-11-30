@@ -80,13 +80,78 @@ export interface Progress {
  * `replace` may use `$1` and `${name}`, and `fields` names where it runs (`description`, `annotations` or a string UDA).
  */
 export interface Transformation {
-  match: string;
-  replace: string;
+  /** What it does (`tc_core::transform::Kind`); none is `regex`, a find and replace. */
+  kind?: TransformKind;
+  /** `regex`: the pattern and what it becomes. */
+  match?: string;
+  replace?: string;
+  /** `case`: how the words it rewrites are written now, and how to write them (`CASE_FROM`, `CASE_TO`). */
+  from?: string;
+  to?: string;
+  /** `truncate`: the most characters shown. */
+  length?: number;
+  /** `affix`: put before and after the text. */
+  prefix?: string;
+  suffix?: string;
   fields: string[];
   /** A Taskwarrior filter: the rule runs only on the tasks it matches (spec 0030). */
   condition?: string;
   /** With a condition: the UUIDs of the tasks it matches, filled in by the store (`store.rules`). Never saved. */
   tasks?: string[];
+}
+
+/** The kinds of transformation, in the order the form offers them, with what the form calls them. */
+export const TRANSFORM_KINDS = [
+  ['regex', 'Find and replace'],
+  ['case', 'Change case'],
+  ['trim', 'Trim spaces'],
+  ['truncate', 'Cut short'],
+  ['affix', 'Add before and after'],
+] as const;
+export type TransformKind = (typeof TRANSFORM_KINDS)[number][0];
+
+/** How the words a case rule rewrites may be written now; `any` is any of the last four. */
+export const CASE_FROM = [
+  ['any', 'Any of these'],
+  ['words', 'Words (the whole text)'],
+  ['camel', 'camelCase'],
+  ['pascal', 'PascalCase'],
+  ['snake', 'snake_case'],
+  ['kebab', 'kebab-case'],
+] as const;
+/** How a case rule writes them. */
+export const CASE_TO = [
+  ['lower', 'lower case'],
+  ['upper', 'UPPER CASE'],
+  ['title', 'Title Case'],
+  ['sentence', 'Sentence case'],
+  ['camel', 'camelCase'],
+  ['pascal', 'PascalCase'],
+  ['snake', 'snake_case'],
+  ['kebab', 'kebab-case'],
+  ['constant', 'CONSTANT_CASE'],
+] as const;
+
+/**
+ * `r` as `settings.json` keeps it: the keys its kind uses, its fields, and its condition, trimmed, when it has one
+ * (as `tc_core::transform::Rule::to_json` writes it).
+ */
+export function transformationJson(r: Transformation): Transformation {
+  const kind = r.kind && r.kind !== 'regex' ? r.kind : undefined;
+  const own: Partial<Transformation> =
+    kind === 'case'
+      ? { kind, from: r.from ?? 'any', to: r.to ?? '' }
+      : kind === 'trim'
+        ? { kind }
+        : kind === 'truncate'
+          ? { kind, length: r.length }
+          : kind === 'affix'
+            ? { kind, prefix: r.prefix ?? '', suffix: r.suffix ?? '' }
+            : kind
+              ? { kind }
+              : { match: r.match ?? '', replace: r.replace ?? '' };
+  const when = r.condition?.trim();
+  return { ...own, fields: r.fields, ...(when ? { condition: when } : {}) };
 }
 
 /** How the app draws things, kept in `settings.json` under `appearance`. */
@@ -201,21 +266,23 @@ export function parseTransformations(v: unknown): { transformations: Transformat
   }
   v.forEach((r, i) => {
     const at = `appearance.transformations[${i}]`;
-    const {
-      match,
-      replace = '',
-      fields,
-      condition,
-    } = (r && typeof r === 'object' && !Array.isArray(r) ? r : {}) as Record<string, unknown>;
-    if (typeof match !== 'string' || typeof replace !== 'string') {
+    const o = (r && typeof r === 'object' && !Array.isArray(r) ? r : {}) as Record<string, unknown>;
+    const { kind, match, replace = '', fields, condition, length } = o;
+    const regex = kind === undefined || kind === 'regex';
+    const text = (k: string) => o[k] === undefined || typeof o[k] === 'string';
+    if (regex && (typeof match !== 'string' || typeof replace !== 'string')) {
       errors.push(`${at}: must be { "match": "…", "replace": "…", "fields": [ … ] }`);
+    } else if (!regex && (typeof kind !== 'string' || !['from', 'to', 'prefix', 'suffix'].every(text))) {
+      errors.push(`${at}: kind, from, to, prefix and suffix must be text`);
+    } else if (length !== undefined && !(Number.isInteger(length) && (length as number) >= 0)) {
+      errors.push(`${at}: length must be a whole number`);
     } else if (!Array.isArray(fields) || !fields.every((f) => typeof f === 'string')) {
       errors.push(`${at}: fields must be a list of field names`);
     } else if (condition !== undefined && typeof condition !== 'string') {
       errors.push(`${at}: condition must be a Taskwarrior filter, as text`);
     } else {
-      const when = condition?.trim();
-      transformations.push({ match, replace, fields: fields as string[], ...(when ? { condition: when } : {}) });
+      // A kind the engine does not know is kept as it is, for it to report.
+      transformations.push(transformationJson({ ...(o as Partial<Transformation>), fields: fields as string[] }));
     }
   });
   return { transformations, errors };

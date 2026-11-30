@@ -6,7 +6,7 @@
 use super::{settings, Action, App, Mode, TaskCommand};
 use crate::completer::{Completer, Input};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use tc_core::transform::Rule;
+use tc_core::transform::{Kind, Rule};
 
 /// What a form is for: the row it changes (`None`: a new one).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +71,18 @@ impl SettingsForm {
     fn value(&self, i: usize) -> &str {
         self.fields.get(i).map_or("", FormField::text)
     }
+
+    fn field(&self, label: &str) -> Option<&FormField> {
+        self.fields.iter().find(|x| x.label == label)
+    }
+
+    fn named(&self, label: &str) -> &str {
+        self.field(label).map_or("", FormField::text)
+    }
+
+    fn index(&self, label: &str) -> Option<usize> {
+        self.fields.iter().position(|x| x.label == label)
+    }
 }
 
 /// The words of a transformation's fields, as typed: `description project`, commas or spaces between them.
@@ -98,13 +110,117 @@ fn put<T>(list: &mut Vec<T>, at: Option<usize>, item: T) -> usize {
 }
 
 fn form_rule(f: &SettingsForm) -> Rule {
-    let condition = f.value(3);
+    let condition = f.named("Condition");
+    // A replacement, a prefix and a suffix keep their spaces.
+    let raw = |label| f.field(label).map(|x| x.input.line.clone()).unwrap_or_default();
+    let kind = f.named("Kind");
     Rule {
-        pattern: f.value(0).to_owned(),
-        replace: f.fields.get(1).map(|x| x.input.line.clone()).unwrap_or_default(),
-        fields: field_words(f.value(2)),
+        kind: if kind == "regex" {
+            String::new()
+        } else {
+            kind.to_owned()
+        },
+        pattern: f.named("Match").to_owned(),
+        replace: raw("Replace"),
+        from: f.named("From").to_owned(),
+        to: f.named("To").to_owned(),
+        length: f.named("Length").parse().ok(),
+        prefix: raw("Prefix"),
+        suffix: raw("Suffix"),
+        fields: field_words(f.named("Fields")),
         condition: (!condition.is_empty()).then(|| condition.to_owned()),
         tasks: None,
+    }
+}
+
+/// The boxes of a transformation's form: its kind, what that kind takes, its fields and its condition.
+fn rule_fields(r: &Rule) -> Vec<FormField> {
+    let kind = Kind::parse(&r.kind);
+    let mut out = vec![FormField::new(
+        "Kind",
+        if r.kind.is_empty() { "regex" } else { &r.kind },
+        "regex, case, trim, truncate or affix: the boxes below follow it.",
+        None,
+    )];
+    match kind {
+        Some(Kind::Regex) | None => {
+            out.push(FormField::new(
+                "Match",
+                &r.pattern,
+                "A regular expression: \\b(BOR-\\d+)\\b.",
+                None,
+            ));
+            out.push(FormField::new(
+                "Replace",
+                &r.replace,
+                "What it becomes, $1 for a group: [$1](https://jira.example.com/browse/$1).",
+                None,
+            ));
+        }
+        Some(Kind::Case) => {
+            out.push(FormField::new(
+                "From",
+                if r.from.is_empty() { "any" } else { &r.from },
+                "The words it rewrites: any, words (the whole text), camel, pascal, snake or kebab.",
+                None,
+            ));
+            out.push(FormField::new(
+                "To",
+                &r.to,
+                "lower, upper, title, sentence, camel, pascal, snake, kebab or constant.",
+                None,
+            ));
+        }
+        Some(Kind::Trim) => {}
+        Some(Kind::Truncate) => out.push(FormField::new(
+            "Length",
+            &r.length.map(|n| n.to_string()).unwrap_or_default(),
+            "The most characters shown; a longer text ends in ….",
+            None,
+        )),
+        Some(Kind::Affix) => {
+            out.push(FormField::new(
+                "Prefix",
+                &r.prefix,
+                "Put before the text (Markdown).",
+                None,
+            ));
+            out.push(FormField::new(
+                "Suffix",
+                &r.suffix,
+                "Put after the text (Markdown).",
+                None,
+            ));
+        }
+    }
+    out.push(FormField::new(
+        "Fields",
+        &r.fields.join(" "),
+        "The fields it applies to: description and your string UDAs, a space between.",
+        None,
+    ));
+    out.push(FormField::new(
+        "Condition",
+        r.condition.as_deref().unwrap_or_default(),
+        "A filter, such as project:FUL. Empty: every task.",
+        Some(""),
+    ));
+    out
+}
+
+/// The kind a transformation's form has its boxes for.
+fn laid_out(f: &SettingsForm) -> Kind {
+    let has = |label| f.field(label).is_some();
+    if has("Match") {
+        Kind::Regex
+    } else if has("From") {
+        Kind::Case
+    } else if has("Length") {
+        Kind::Truncate
+    } else if has("Prefix") {
+        Kind::Affix
+    } else {
+        Kind::Trim
     }
 }
 
@@ -184,33 +300,14 @@ impl App {
 
     /// A field transformation in a box: a new one, or the one at `at`.
     pub(super) fn rule_form(&mut self, at: Option<usize>) {
-        let r = at.and_then(|i| self.transformations.get(i)).cloned();
-        let fields = vec![
-            FormField::new(
-                "Match",
-                &r.as_ref().map(|r| r.pattern.clone()).unwrap_or_default(),
-                "A regular expression: \\b(BOR-\\d+)\\b.",
-                None,
-            ),
-            FormField::new(
-                "Replace",
-                &r.as_ref().map(|r| r.replace.clone()).unwrap_or_default(),
-                "What it becomes, $1 for a group: [$1](https://jira.example.com/browse/$1).",
-                None,
-            ),
-            FormField::new(
-                "Fields",
-                &r.as_ref().map_or_else(|| "description".into(), |r| r.fields.join(" ")),
-                "The fields it applies to: description and your string UDAs, a space between.",
-                None,
-            ),
-            FormField::new(
-                "Condition",
-                &r.as_ref().and_then(|r| r.condition.clone()).unwrap_or_default(),
-                "A filter, such as project:FUL. Empty: every task.",
-                Some(""),
-            ),
-        ];
+        let r = at
+            .and_then(|i| self.transformations.get(i))
+            .cloned()
+            .unwrap_or_else(|| Rule {
+                fields: vec!["description".into()],
+                ..Rule::default()
+            });
+        let fields = rule_fields(&r);
         let title = if at.is_some() {
             " Change the transformation "
         } else {
@@ -252,16 +349,20 @@ impl App {
                 }
             }
             FormTarget::Rule(_) => {
-                if f.value(0).is_empty() {
-                    out[0] = Some("needs a pattern".into());
+                let at = |label| f.index(label).unwrap_or_default();
+                if f.field("Match").is_some() && f.named("Match").is_empty() {
+                    out[at("Match")] = Some("needs a pattern".into());
                 }
-                if field_words(f.value(2)).is_empty() {
-                    out[2] = Some("needs a field: description, or a string UDA".into());
+                if field_words(f.named("Fields")).is_empty() {
+                    out[at("Fields")] = Some("needs a field: description, or a string UDA".into());
                 }
-                if out[0].is_none() && out[2].is_none() {
-                    out[0] = tc_core::transform::check(&[form_rule(f)], &self.string_udas())
+                if out.iter().all(Option::is_none) {
+                    // What the engine says is wrong goes under the box after the kind (the kind, for a trim).
+                    let under = if f.fields.len() > 3 { 1 } else { 0 };
+                    out[under] = tc_core::transform::check(&[form_rule(f)], &self.string_udas())
                         .into_iter()
-                        .next();
+                        .next()
+                        .map(|p| p.split_once(": ").map_or(p.clone(), |(_, why)| why.to_owned()));
                 }
             }
         }
@@ -329,6 +430,22 @@ impl App {
                         _ => {}
                     }
                 }
+            }
+        }
+        if let FormTarget::Rule(_) = f.target {
+            // A kind typed in full brings its own boxes; what the two have in common is kept.
+            let typed = f.named("Kind");
+            if let Some(kind) = (!typed.is_empty())
+                .then(|| Kind::parse(typed))
+                .flatten()
+                .filter(|k| *k != laid_out(&f))
+            {
+                let caret = f.fields.first().map(|x| x.input.caret);
+                f.fields = rule_fields(&form_rule(&f));
+                if let (Some(first), Some(caret)) = (f.fields.first_mut(), caret) {
+                    first.input.caret = caret;
+                }
+                f.at = usize::from(kind != Kind::Trim && f.at > 0);
             }
         }
         self.mode = Mode::SettingsForm(f);

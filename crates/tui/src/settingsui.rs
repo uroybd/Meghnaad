@@ -194,13 +194,26 @@ fn appearance(app: &App) -> Vec<Row> {
     rows.extend(app.progress_errors.iter().map(|e| Row::Problem(e.clone())));
     rows.push(Row::Heading("Transformations".into()));
     rows.push(Row::Hint(
-        "A field drawn changed by a pattern: a ticket number as its link. a adds one, Enter changes it, D deletes it."
+        "A field drawn changed: a ticket number as its link, a case, trimmed, cut short. a adds one, Enter changes it, D deletes it."
             .into(),
     ));
     for (i, r) in app.transformations.iter().enumerate() {
+        let (what, with) = match r.kind.as_str() {
+            "" | "regex" => (r.pattern.clone(), r.replace.clone()),
+            "case" => (
+                format!("case {}", if r.from.is_empty() { "any" } else { &r.from }),
+                r.to.clone(),
+            ),
+            "truncate" => (
+                "truncate".into(),
+                r.length.map(|n| format!("{n} characters")).unwrap_or_default(),
+            ),
+            "affix" => ("affix".into(), format!("{}…{}", r.prefix, r.suffix)),
+            other => (other.to_owned(), String::new()),
+        };
         let mut spans = vec![
-            Span::from(format!("{:<24}", r.pattern)).bold(),
-            Span::from(format!("→ {:<28}", r.replace)),
+            Span::from(format!("{what:<24}")).bold(),
+            Span::from(format!("→ {with:<28}")),
             Span::from(r.fields.join(" ")).quiet(),
         ];
         if let Some(c) = r.condition.as_deref().filter(|c| !c.trim().is_empty()) {

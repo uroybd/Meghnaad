@@ -1,14 +1,16 @@
-//! Field transformations: the user's own find-and-replace rules (`appearance.transformations` in `settings.json`) run on a
-//! text field before it is drawn as Markdown, so `BOR-23434` in a description can be shown as a link to the ticket.
+//! Field transformations: the user's own rules (`appearance.transformations` in `settings.json`) run on a text field
+//! before it is drawn as Markdown, so `BOR-23434` in a description can be shown as a link to the ticket, or `in_progress`
+//! as `In Progress`.
 //!
 //! Display only. The task is never changed: commands, `export`, filters and sync see the text as it was typed. Every
 //! front end draws through here (`cells::format` for tables, the `markdown` helper for a task's own page), so a rule
 //! matches the same way everywhere.
 //!
 //! A rule names the fields it runs on (`description`, `annotations`, or a string UDA): there is no wildcard, so a field
-//! no rule names is never looked at. Patterns are the `regex` crate's syntax read over the UTF-8 bytes with Unicode off,
-//! as [`crate::rx`] reads them (`\w`, `\d`, `\b` are ASCII); inline flags such as `(?i)` work. The replacement takes `$1`
-//! and `${name}`. A rule that does not compile is left out, and [`check`] says why.
+//! no rule names is never looked at. Its `kind` says what it does ([`Kind`]); with none it is a find and replace.
+//! Patterns are the `regex` crate's syntax read over the UTF-8 bytes with Unicode off, as [`crate::rx`] reads them
+//! (`\w`, `\d`, `\b` are ASCII); inline flags such as `(?i)` work. The replacement takes `$1` and `${name}`. A rule that
+//! can't run (a pattern that does not compile, a case it does not know) is left out, and [`check`] says why.
 //!
 //! A rule may have a `condition`, a Taskwarrior filter (spec 0030): it then runs only on the tasks that match it. Which
 //! those are is the front end's to ask (`task <condition> _uuids`, once per load), and it hands them over as the rule's
@@ -17,6 +19,7 @@
 use crate::markdown::{self, Node};
 use regex::bytes::{Regex, RegexBuilder};
 use serde::Deserialize;
+use serde_json::{Map, Value};
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -25,13 +28,120 @@ pub const ANNOTATIONS: &str = "annotations";
 /// The field name a rule uses for the description.
 pub const DESCRIPTION: &str = "description";
 
-/// One rule as `settings.json` keeps it.
+/// What a rule does, by the word `kind` holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// `regex` (or no kind): `match` replaced by `replace`.
+    Regex,
+    /// `case`: the words written in the `from` style rewritten in the `to` one.
+    Case,
+    /// `trim`: no space at either end, and a run of spaces inside a line made one.
+    Trim,
+    /// `truncate`: at most `length` characters, then `…`.
+    Truncate,
+    /// `affix`: `prefix` before the text and `suffix` after it.
+    Affix,
+}
+
+impl Kind {
+    /// Every kind, by its word, in the order a form offers them.
+    pub const ALL: [(&'static str, Kind); 5] = [
+        ("regex", Kind::Regex),
+        ("case", Kind::Case),
+        ("trim", Kind::Trim),
+        ("truncate", Kind::Truncate),
+        ("affix", Kind::Affix),
+    ];
+
+    /// The kind `word` names; an empty word is `regex`.
+    pub fn parse(word: &str) -> Option<Kind> {
+        if word.is_empty() {
+            return Some(Kind::Regex);
+        }
+        Kind::ALL.iter().find(|(w, _)| *w == word).map(|(_, k)| *k)
+    }
+}
+
+/// How the words a case rule rewrites are written now (`from`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Style {
+    /// The whole text is one phrase, its words split by spaces.
+    Words,
+    /// Any word written as one of the four below.
+    Any,
+    Camel,
+    Pascal,
+    Snake,
+    Kebab,
+}
+
+/// The `from` words, in the order a form offers them; an empty one is `any`.
+pub const CASE_FROM: [&str; 6] = ["any", "words", "camel", "pascal", "snake", "kebab"];
+/// The `to` words, in the order a form offers them.
+pub const CASE_TO: [&str; 9] = [
+    "lower", "upper", "title", "sentence", "camel", "pascal", "snake", "kebab", "constant",
+];
+
+fn style(word: &str) -> Option<Style> {
+    Some(match word {
+        "" | "any" => Style::Any,
+        "words" => Style::Words,
+        "camel" => Style::Camel,
+        "pascal" => Style::Pascal,
+        "snake" => Style::Snake,
+        "kebab" => Style::Kebab,
+        _ => return None,
+    })
+}
+
+/// How a case rule writes the words (`to`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Lower,
+    Upper,
+    Title,
+    Sentence,
+    Camel,
+    Pascal,
+    Snake,
+    Kebab,
+    Constant,
+}
+
+fn target(word: &str) -> Option<Target> {
+    Some(match word {
+        "lower" => Target::Lower,
+        "upper" => Target::Upper,
+        "title" => Target::Title,
+        "sentence" => Target::Sentence,
+        "camel" => Target::Camel,
+        "pascal" => Target::Pascal,
+        "snake" => Target::Snake,
+        "kebab" => Target::Kebab,
+        "constant" => Target::Constant,
+        _ => return None,
+    })
+}
+
+/// One rule as `settings.json` keeps it. Only the keys its kind uses mean anything.
 #[derive(Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(default)]
 pub struct Rule {
+    /// [`Kind`], by its word; empty is `regex`.
+    pub kind: String,
     #[serde(rename = "match")]
     pub pattern: String,
     pub replace: String,
+    /// `case`: how the words are written now ([`CASE_FROM`]).
+    pub from: String,
+    /// `case`: how to write them ([`CASE_TO`]).
+    pub to: String,
+    /// `truncate`: the most characters to keep.
+    pub length: Option<usize>,
+    /// `affix`: put before the text.
+    pub prefix: String,
+    /// `affix`: put after the text.
+    pub suffix: String,
     pub fields: Vec<String>,
     /// A Taskwarrior filter: the rule runs only on the tasks it matches. Empty is none.
     pub condition: Option<String>,
@@ -44,13 +154,261 @@ impl Rule {
     pub fn condition(&self) -> Option<&str> {
         self.condition.as_deref().map(str::trim).filter(|c| !c.is_empty())
     }
+
+    /// The rule as `settings.json` keeps it: the keys its kind uses, the fields, and the condition when there is one.
+    pub fn to_json(&self) -> Value {
+        let mut o = Map::new();
+        let kind = Kind::parse(&self.kind);
+        if kind != Some(Kind::Regex) {
+            o.insert("kind".into(), self.kind.clone().into());
+        }
+        match kind {
+            Some(Kind::Regex) | None => {
+                o.insert("match".into(), self.pattern.clone().into());
+                o.insert("replace".into(), self.replace.clone().into());
+            }
+            Some(Kind::Case) => {
+                o.insert("from".into(), self.from.clone().into());
+                o.insert("to".into(), self.to.clone().into());
+            }
+            Some(Kind::Trim) => {}
+            Some(Kind::Truncate) => {
+                o.insert("length".into(), self.length.into());
+            }
+            Some(Kind::Affix) => {
+                o.insert("prefix".into(), self.prefix.clone().into());
+                o.insert("suffix".into(), self.suffix.clone().into());
+            }
+        }
+        o.insert("fields".into(), self.fields.clone().into());
+        if let Some(c) = self.condition() {
+            o.insert("condition".into(), c.into());
+        }
+        Value::Object(o)
+    }
 }
 
-/// One rule that compiled: its pattern, its replacement, its fields, and the tasks it may run on (`None`: every task).
+/// What a rule that can run does to a text.
+#[derive(Debug)]
+enum Op {
+    Regex(Regex, String),
+    Case(Style, Target),
+    Trim,
+    Truncate(usize),
+    Affix(String, String),
+}
+
+/// Why `r` can't run, or what it does.
+fn op(r: &Rule) -> Result<Op, String> {
+    Ok(match Kind::parse(&r.kind) {
+        None => {
+            return Err(format!(
+                "{} is not a kind of transformation ({})",
+                r.kind,
+                Kind::ALL.map(|(w, _)| w).join(", ")
+            ))
+        }
+        Some(Kind::Regex) => Op::Regex(compile(&r.pattern)?, r.replace.clone()),
+        Some(Kind::Case) => {
+            let from = style(&r.from).ok_or_else(|| format!("from must be one of {}", CASE_FROM.join(", ")))?;
+            let to = target(&r.to).ok_or_else(|| format!("to must be one of {}", CASE_TO.join(", ")))?;
+            Op::Case(from, to)
+        }
+        Some(Kind::Trim) => Op::Trim,
+        Some(Kind::Truncate) => match r.length {
+            Some(n) if n > 0 => Op::Truncate(n),
+            _ => return Err("length must be a whole number, 1 or more".into()),
+        },
+        Some(Kind::Affix) => {
+            if r.prefix.is_empty() && r.suffix.is_empty() {
+                return Err("give a prefix, a suffix or both".into());
+            }
+            Op::Affix(r.prefix.clone(), r.suffix.clone())
+        }
+    })
+}
+
+impl Op {
+    /// `text` with this done to it; borrowed when nothing changed.
+    fn run<'a>(&self, text: Cow<'a, str>) -> Cow<'a, str> {
+        let out = match self {
+            Op::Regex(re, with) => match re.replace_all(text.as_bytes(), with.as_bytes()) {
+                Cow::Owned(b) => String::from_utf8_lossy(&b).into_owned(),
+                Cow::Borrowed(_) => return text,
+            },
+            Op::Case(from, to) => case(&text, *from, *to),
+            Op::Trim => trim(&text),
+            Op::Truncate(n) => match text.char_indices().nth(*n) {
+                Some((at, _)) => format!("{}…", text[..at].trim_end()),
+                None => return text,
+            },
+            Op::Affix(_, _) if text.is_empty() => return text,
+            Op::Affix(before, after) => format!("{before}{text}{after}"),
+        };
+        if out == *text {
+            text
+        } else {
+            Cow::Owned(out)
+        }
+    }
+}
+
+/// `text` with no space at either end, and each run of spaces or tabs inside a line (after its indent, which Markdown
+/// reads) made one space.
+fn trim(text: &str) -> String {
+    text.trim()
+        .lines()
+        .map(|line| {
+            let body = line.trim_start();
+            let indent = &line[..line.len() - body.len()];
+            let words: Vec<&str> = body.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
+            format!("{indent}{}", words.join(" "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `word`'s first letter upper case and the rest lower.
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect()
+    })
+}
+
+/// `words` written as `to` says.
+fn join(words: &[&str], to: Target) -> String {
+    let each = |f: fn(&str) -> String, sep: &str| words.iter().map(|w| f(w)).collect::<Vec<_>>().join(sep);
+    match to {
+        Target::Lower => each(str::to_lowercase, " "),
+        Target::Upper => each(str::to_uppercase, " "),
+        Target::Title => each(capital, " "),
+        Target::Sentence => {
+            let lower = each(str::to_lowercase, " ");
+            capital_first(&lower)
+        }
+        Target::Camel => {
+            let pascal = each(capital, "");
+            let mut chars = pascal.chars();
+            chars
+                .next()
+                .map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
+        }
+        Target::Pascal => each(capital, ""),
+        Target::Snake => each(str::to_lowercase, "_"),
+        Target::Kebab => each(str::to_lowercase, "-"),
+        Target::Constant => each(str::to_uppercase, "_"),
+    }
+}
+
+/// `text` with its first letter upper case, the rest as it is.
+fn capital_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// `word` split at its humps: `inProgress` → `in`, `Progress`; `HTTPServer` → `HTTP`, `Server`.
+fn humps(word: &str) -> Vec<&str> {
+    let chars: Vec<(usize, char)> = word.char_indices().collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, pair) in chars.windows(2).enumerate() {
+        let &[(_, prev), (at, c)] = pair else { continue };
+        let next_lower = chars.get(i + 2).is_some_and(|(_, n)| n.is_lowercase());
+        if c.is_uppercase() && (prev.is_lowercase() || prev.is_numeric() || (prev.is_uppercase() && next_lower)) {
+            out.push(&word[start..at]);
+            start = at;
+        }
+    }
+    out.push(&word[start..]);
+    out
+}
+
+/// The words of `token` when it is written in `style` (one of the four a word can have), else none.
+fn parts(token: &str, style: Style) -> Option<Vec<&str>> {
+    let split = |sep: char, other: char| {
+        if !token.contains(sep) || token.contains(other) {
+            return None;
+        }
+        let words: Vec<&str> = token.split(sep).collect();
+        words
+            .iter()
+            .all(|w| w.chars().next().is_some_and(char::is_alphabetic) && w.chars().all(char::is_alphanumeric))
+            .then_some(words)
+    };
+    let alnum = !token.is_empty() && token.chars().all(char::is_alphanumeric);
+    let first = token.chars().next();
+    match style {
+        Style::Snake => split('_', '-'),
+        Style::Kebab => split('-', '_'),
+        Style::Camel if alnum && first.is_some_and(char::is_lowercase) => Some(humps(token)).filter(|w| w.len() > 1),
+        Style::Pascal if alnum && first.is_some_and(char::is_uppercase) && token.chars().any(char::is_lowercase) => {
+            Some(humps(token)).filter(|w| w.len() > 1)
+        }
+        Style::Any => [Style::Snake, Style::Kebab, Style::Camel, Style::Pascal]
+            .into_iter()
+            .find_map(|s| parts(token, s)),
+        _ => None,
+    }
+}
+
+/// `text` with each word written in `from` rewritten as `to` (with `from` `words`: the whole text, as one phrase).
+fn case(text: &str, from: Style, to: Target) -> String {
+    if from == Style::Words {
+        return match to {
+            // Only the letters change, so the spaces and lines stay as they were.
+            Target::Lower => text.to_lowercase(),
+            Target::Upper => text.to_uppercase(),
+            Target::Title => words_in_place(text, capital),
+            Target::Sentence => capital_first(&text.to_lowercase()),
+            _ => join(&text.split_whitespace().collect::<Vec<_>>(), to),
+        };
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(rest.len());
+        if end == 0 {
+            let len = rest.chars().next().map_or(1, char::len_utf8);
+            out.push_str(&rest[..len]);
+            rest = &rest[len..];
+            continue;
+        }
+        let token = &rest[..end];
+        match parts(token, from) {
+            Some(words) => out.push_str(&join(&words, to)),
+            None => out.push_str(token),
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
+/// `text` with `f` run on each word between spaces, the spaces kept.
+fn words_in_place(text: &str, f: fn(&str) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    for c in text.chars() {
+        if c.is_whitespace() {
+            out.push_str(&f(&word));
+            word.clear();
+            out.push(c);
+        } else {
+            word.push(c);
+        }
+    }
+    out.push_str(&f(&word));
+    out
+}
+
+/// One rule that can run: what it does, its fields, and the tasks it may run on (`None`: every task).
 #[derive(Debug)]
 struct Compiled {
-    re: Regex,
-    with: String,
+    op: Op,
     fields: Vec<String>,
     tasks: Option<HashSet<String>>,
 }
@@ -65,7 +423,7 @@ impl Compiled {
     }
 }
 
-/// The rules that compiled, in order.
+/// The rules that can run, in order.
 #[derive(Debug, Default)]
 pub struct Rules(Vec<Compiled>);
 
@@ -85,7 +443,7 @@ fn compile(pattern: &str) -> Result<Regex, String> {
 }
 
 impl Rules {
-    /// The rules that can run (a bad pattern or no fields: left out).
+    /// The rules that can run (one that can't, or has no fields: left out).
     pub fn new(rules: &[Rule]) -> Rules {
         Rules(
             rules
@@ -93,8 +451,7 @@ impl Rules {
                 .filter(|r| !r.fields.is_empty())
                 .filter_map(|r| {
                     Some(Compiled {
-                        re: compile(&r.pattern).ok()?,
-                        with: r.replace.clone(),
+                        op: op(r).ok()?,
                         fields: r.fields.clone(),
                         tasks: r.condition().map(|_| r.tasks.iter().flatten().cloned().collect()),
                     })
@@ -110,13 +467,10 @@ impl Rules {
 
     /// `text`, `field` of `task`, with every rule for it applied, in order.
     pub fn apply<'a>(&self, field: &str, task: Option<&str>, text: &'a str) -> Cow<'a, str> {
-        let mut out = Cow::Borrowed(text);
-        for Compiled { re, with, .. } in self.0.iter().filter(|r| r.runs(field, task)) {
-            if let Cow::Owned(b) = re.replace_all(out.as_bytes(), with.as_bytes()) {
-                out = Cow::Owned(String::from_utf8_lossy(&b).into_owned());
-            }
-        }
-        out
+        self.0
+            .iter()
+            .filter(|r| r.runs(field, task))
+            .fold(Cow::Borrowed(text), |out, r| r.op.run(out))
     }
 
     /// The Markdown tree of `field`'s `text` once transformed; none when it is only words. A description gets a tree
@@ -156,7 +510,7 @@ pub fn check(rules: &[Rule], fields: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for (i, r) in rules.iter().enumerate() {
         let at = format!("transformation {}", i + 1);
-        if let Err(e) = compile(&r.pattern) {
+        if let Err(e) = op(r) {
             out.push(format!("{at}: {e}"));
         }
         if r.fields.is_empty() {
@@ -335,5 +689,114 @@ mod tests {
         }]);
         let tree = split.tree(Some("jira"), None, "intro SPLIT- [ ] one").unwrap();
         assert!(tree.iter().all(|n| n.c.iter().all(|c| c.line.is_none())));
+    }
+
+    fn kind(json: serde_json::Value) -> Rules {
+        Rules::new(&[serde_json::from_value(json).unwrap()])
+    }
+
+    #[test]
+    fn a_case_rule_rewrites_only_the_words_written_in_its_style() {
+        let snake = kind(serde_json::json!({ "kind": "case", "from": "snake", "to": "title", "fields": ["jira"] }));
+        assert_eq!(
+            snake.apply("jira", None, "in_progress, not done"),
+            "In Progress, not done"
+        );
+        assert_eq!(snake.apply("jira", None, "BOR_12 and _x"), "BOR_12 and _x");
+        let kebab =
+            kind(serde_json::json!({ "kind": "case", "from": "snake", "to": "kebab", "fields": ["description"] }));
+        assert_eq!(
+            kebab.apply("description", None, "fix in_progress bug"),
+            "fix in-progress bug"
+        );
+        let any = kind(serde_json::json!({ "kind": "case", "to": "snake", "fields": ["description"] }));
+        assert_eq!(
+            any.apply(
+                "description",
+                None,
+                "inProgress HTTPServer wait-list BOR-23434 2026-11-30 Hello"
+            ),
+            "in_progress http_server wait_list BOR-23434 2026-11-30 Hello"
+        );
+        let camel = kind(serde_json::json!({ "kind": "case", "from": "kebab", "to": "camel", "fields": ["d"] }));
+        assert_eq!(camel.apply("d", None, "wait-list"), "waitList");
+        let constant = kind(serde_json::json!({ "kind": "case", "from": "pascal", "to": "constant", "fields": ["d"] }));
+        assert_eq!(constant.apply("d", None, "InProgress iPhone"), "IN_PROGRESS iPhone");
+        // Nothing to change: the text is lent back.
+        assert!(matches!(snake.apply("jira", None, "plain words"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_case_rule_from_words_takes_the_whole_text() {
+        let to = |t: &str, text: &str| {
+            kind(serde_json::json!({ "kind": "case", "from": "words", "to": t, "fields": ["d"] }))
+                .apply("d", None, text)
+                .into_owned()
+        };
+        assert_eq!(to("title", "fix the  BUG\nnow"), "Fix The  Bug\nNow");
+        assert_eq!(to("sentence", "FIX the bug"), "Fix the bug");
+        assert_eq!(to("upper", "fix it"), "FIX IT");
+        assert_eq!(to("pascal", "fix the bug"), "FixTheBug");
+        assert_eq!(to("snake", "Fix the bug"), "fix_the_bug");
+    }
+
+    #[test]
+    fn trim_truncate_and_affix() {
+        let trim = kind(serde_json::json!({ "kind": "trim", "fields": ["d"] }));
+        assert_eq!(trim.apply("d", None, "  a   b\t c  \n  - x   y "), "a b c\n  - x y");
+        let cut = kind(serde_json::json!({ "kind": "truncate", "length": 5, "fields": ["d"] }));
+        assert_eq!(cut.apply("d", None, "fix the bug"), "fix t…");
+        assert_eq!(cut.apply("d", None, "fix  the bug"), "fix…");
+        assert_eq!(cut.apply("d", None, "héllo"), "héllo");
+        assert_eq!(cut.apply("d", None, "héllo!"), "héllo…");
+        let affix = kind(serde_json::json!({ "kind": "affix", "prefix": "**", "suffix": "** ↗", "fields": ["d"] }));
+        assert_eq!(affix.apply("d", None, "x"), "**x** ↗");
+        assert_eq!(affix.apply("d", None, ""), "");
+    }
+
+    #[test]
+    fn check_says_what_is_wrong_with_each_kind() {
+        let rules: Vec<Rule> = serde_json::from_value(serde_json::json!([
+            { "kind": "case", "from": "shouty", "to": "title", "fields": ["description"] },
+            { "kind": "case", "fields": ["description"] },
+            { "kind": "truncate", "length": 0, "fields": ["description"] },
+            { "kind": "affix", "fields": ["description"] },
+            { "kind": "rot13", "fields": ["description"] },
+            { "kind": "trim", "fields": ["description"] }
+        ]))
+        .unwrap();
+        assert_eq!(
+            check(&rules, &[]),
+            [
+                "transformation 1: from must be one of any, words, camel, pascal, snake, kebab",
+                "transformation 2: to must be one of lower, upper, title, sentence, camel, pascal, snake, kebab, constant",
+                "transformation 3: length must be a whole number, 1 or more",
+                "transformation 4: give a prefix, a suffix or both",
+                "transformation 5: rot13 is not a kind of transformation (regex, case, trim, truncate, affix)",
+            ]
+        );
+        assert_eq!(Rules::new(&rules).0.len(), 1);
+    }
+
+    #[test]
+    fn a_rule_is_saved_with_the_keys_its_kind_uses() {
+        let rules: Vec<Rule> = serde_json::from_value(serde_json::json!([
+            { "match": "a", "replace": "", "from": "snake", "fields": ["description"], "condition": " +work " },
+            { "kind": "case", "from": "snake", "to": "title", "match": "x", "fields": ["jira"] },
+            { "kind": "truncate", "length": 20, "fields": ["description"] },
+            { "kind": "affix", "prefix": "> ", "fields": ["annotations"] },
+            { "kind": "trim", "fields": ["description"], "condition": "" }
+        ]))
+        .unwrap();
+        assert_eq!(
+            rules.iter().map(Rule::to_json).collect::<Vec<_>>(),
+            [
+                serde_json::json!({ "match": "a", "replace": "", "fields": ["description"], "condition": "+work" }),
+                serde_json::json!({ "kind": "case", "from": "snake", "to": "title", "fields": ["jira"] }),
+                serde_json::json!({ "kind": "truncate", "length": 20, "fields": ["description"] }),
+                serde_json::json!({ "kind": "affix", "prefix": "> ", "suffix": "", "fields": ["annotations"] }),
+                serde_json::json!({ "kind": "trim", "fields": ["description"] }),
+            ]
+        );
     }
 }

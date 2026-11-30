@@ -227,6 +227,36 @@ class AppSettingsTest {
     }
 
     @Test
+    fun readsEachKindOfTransformationWithOnlyTheKeysItUses() {
+        val p = parseSettings(
+            """{ "appearance": { "transformations": [
+                { "kind": "case", "from": "snake", "to": "title", "match": "x", "fields": ["jira"] },
+                { "kind": "truncate", "length": 20, "fields": ["description"] },
+                { "kind": "affix", "prefix": "> ", "fields": ["annotations"], "condition": " +work " },
+                { "kind": "regex", "match": "a", "replace": "b", "fields": ["description"] },
+                { "kind": "truncate", "length": "long", "fields": ["description"] },
+                { "kind": "case", "to": 3, "fields": ["description"] } ] } }""",
+        )
+        val kept = listOf(
+            Transformation(fields = listOf("jira"), kind = "case", from = "snake", to = "title"),
+            Transformation(fields = listOf("description"), kind = "truncate", length = 20),
+            Transformation(fields = listOf("annotations"), condition = "+work", kind = "affix", prefix = "> ", suffix = ""),
+            Transformation("a", "b", listOf("description")),
+        )
+        assertEquals(kept, p.appearance.transformations)
+        assertEquals(
+            listOf(
+                "appearance.transformations[4]: length must be a whole number",
+                "appearance.transformations[5]: kind, from, to, prefix and suffix must be text",
+            ),
+            p.appearanceErrors,
+        )
+        val text = serializeAppearance(JsonObject(emptyMap()), Appearance(transformations = kept))
+        assertEquals(setOf("kind", "from", "to", "fields"), transformationsJson(kept.take(1)).first().jsonObject.keys)
+        assertEquals(kept, parseSettings(text).appearance.transformations)
+    }
+
+    @Test
     fun aTransformationsConditionIsReadTrimmedAndSavedAndAnEmptyOneIsNone() {
         val p = parseSettings(
             """{ "appearance": { "transformations": [

@@ -75,17 +75,69 @@ data class Progress(val min: Double, val max: Double) {
 }
 
 /**
- * A find-and-replace run on a text field before it is drawn as Markdown (`tc_core::transform`): [match] is a regex,
- * [replace] may use `$1` and `${name}`, and [fields] names where it runs (`description`, `annotations` or a string UDA).
+ * A rule run on a text field before it is drawn as Markdown (`tc_core::transform`). [kind] says what it does: none is
+ * `regex`, where [match] is a regex and [replace] may use `$1` and `${name}`; `case` rewrites the words written as [from] in
+ * the [to] case; `trim`; `truncate` to [length] characters; `affix` puts [prefix] and [suffix] around the text. [fields]
+ * names where it runs (`description`, `annotations` or a string UDA).
  */
 data class Transformation(
-    val match: String,
-    val replace: String,
-    val fields: List<String>,
+    val match: String = "",
+    val replace: String = "",
+    val fields: List<String> = emptyList(),
     /** A Taskwarrior filter: the rule runs only on the tasks it matches (spec 0030). */
     val condition: String? = null,
     /** With a condition: the UUIDs of the tasks it matches, filled in by the store ([Store.rules]). Never saved. */
     val tasks: List<String>? = null,
+    val kind: String? = null,
+    val from: String? = null,
+    val to: String? = null,
+    val length: Long? = null,
+    val prefix: String? = null,
+    val suffix: String? = null,
+) {
+    /** Only the keys its kind uses, as `settings.json` keeps it (`Rule::to_json` in the engine, `transformationJson` on the web). */
+    fun normalized(): Transformation {
+        val base = Transformation(fields = fields, condition = condition?.trim()?.ifEmpty { null }, tasks = tasks)
+        return when (val k = kind?.takeIf { it != "regex" }) {
+            null -> base.copy(match = match, replace = replace)
+            "case" -> base.copy(kind = k, from = from ?: "any", to = to ?: "")
+            "truncate" -> base.copy(kind = k, length = length)
+            "affix" -> base.copy(kind = k, prefix = prefix ?: "", suffix = suffix ?: "")
+            else -> base.copy(kind = k)
+        }
+    }
+}
+
+/** The kinds of transformation, in the order the form offers them, with what the form calls them. */
+val TRANSFORM_KINDS = listOf(
+    "regex" to "Find and replace",
+    "case" to "Change case",
+    "trim" to "Trim spaces",
+    "truncate" to "Cut short",
+    "affix" to "Add before and after",
+)
+
+/** How the words a case rule rewrites may be written now; `any` is any of the last four. */
+val CASE_FROM = listOf(
+    "any" to "Any of these",
+    "words" to "Words (the whole text)",
+    "camel" to "camelCase",
+    "pascal" to "PascalCase",
+    "snake" to "snake_case",
+    "kebab" to "kebab-case",
+)
+
+/** How a case rule writes them. */
+val CASE_TO = listOf(
+    "lower" to "lower case",
+    "upper" to "UPPER CASE",
+    "title" to "Title Case",
+    "sentence" to "Sentence case",
+    "camel" to "camelCase",
+    "pascal" to "PascalCase",
+    "snake" to "snake_case",
+    "kebab" to "kebab-case",
+    "constant" to "CONSTANT_CASE",
 )
 
 /** How the app draws things, kept in `settings.json` under `appearance`. */
@@ -150,16 +202,28 @@ fun parseTransformations(v: JsonElement?): Pair<List<Transformation>, List<Strin
     list.forEachIndexed { i, r ->
         val at = "appearance.transformations[$i]"
         val o = r as? JsonObject
-        val match = o?.get("match")?.let { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-        val replace = o?.get("replace").let { if (it == null) "" else (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        fun text(key: String): String? = o?.get(key)?.let { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+        fun textOrNone(key: String) = o?.get(key) == null || text(key) != null
+        val kind = text("kind")
+        val regex = o?.get("kind") == null || kind == "regex"
+        val match = text("match")
+        val replace = o?.get("replace").let { if (it == null) "" else text("replace") }
         val fields = (o?.get("fields") as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
         val condition = o?.get("condition")
         val trimmed = (condition as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifEmpty { null }
+        val lengthValue = o?.get("length")
+        val length = (lengthValue as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()?.takeIf { it >= 0 }
         when {
-            match == null || replace == null -> errors += "$at: must be { \"match\": \"…\", \"replace\": \"…\", \"fields\": [ … ] }"
+            regex && (match == null || replace == null) -> errors += "$at: must be { \"match\": \"…\", \"replace\": \"…\", \"fields\": [ … ] }"
+            !regex && (kind == null || !listOf("from", "to", "prefix", "suffix").all(::textOrNone)) ->
+                errors += "$at: kind, from, to, prefix and suffix must be text"
+            lengthValue != null && length == null -> errors += "$at: length must be a whole number"
             fields == null || fields.any { it == null } -> errors += "$at: fields must be a list of field names"
             condition != null && (condition as? JsonPrimitive)?.isString != true -> errors += "$at: condition must be a Taskwarrior filter, as text"
-            else -> out += Transformation(match, replace, fields.filterNotNull(), trimmed)
+            else -> out += Transformation(
+                match ?: "", replace ?: "", fields.filterNotNull(), trimmed,
+                kind = kind, from = text("from"), to = text("to"), length = length, prefix = text("prefix"), suffix = text("suffix"),
+            ).normalized()
         }
     }
     return out to errors
@@ -607,11 +671,26 @@ fun lintSettings(text: String, more: (JsonObject) -> List<String> = { emptyList(
 
 /** The rules as `settings.json` and the engine take them (`tasks` only for the engine: a saved rule never has them). */
 fun transformationsJson(rules: List<Transformation>): JsonArray = buildJsonArray {
-    for (r in rules) {
+    for (rule in rules) {
+        val r = rule.normalized()
         add(
             buildJsonObject {
-                put("match", r.match)
-                put("replace", r.replace)
+                r.kind?.let { put("kind", it) }
+                when (r.kind) {
+                    null -> {
+                        put("match", r.match)
+                        put("replace", r.replace)
+                    }
+                    "case" -> {
+                        put("from", r.from)
+                        put("to", r.to)
+                    }
+                    "truncate" -> put("length", r.length?.let(::JsonPrimitive) ?: JsonNull)
+                    "affix" -> {
+                        put("prefix", r.prefix)
+                        put("suffix", r.suffix)
+                    }
+                }
                 put("fields", JsonArray(r.fields.map(::JsonPrimitive)))
                 r.condition?.let { put("condition", it) }
                 r.tasks?.let { put("tasks", JsonArray(it.map(::JsonPrimitive))) }

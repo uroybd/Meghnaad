@@ -325,21 +325,60 @@ impl AppSettings {
         };
         for (i, r) in list.iter().enumerate() {
             let at = format!("appearance.transformations[{i}]");
-            let pattern = r.get("match").and_then(Value::as_str);
-            let replace = r.get("replace").map_or(Some(""), Value::as_str);
+            let text = |key: &str| r.get(key).map_or(Some(""), Value::as_str);
+            let kind = text("kind");
+            let regex = matches!(kind, Some("" | "regex"));
+            let pattern = if regex {
+                r.get("match").and_then(Value::as_str)
+            } else {
+                text("match")
+            };
             let fields: Option<Vec<String>> = r
                 .get("fields")
                 .and_then(Value::as_array)
                 .and_then(|f| f.iter().map(|x| x.as_str().map(str::to_owned)).collect());
-            match (pattern, replace, fields) {
-                (Some(pattern), Some(replace), Some(fields)) => out.push(Rule {
-                    pattern: pattern.to_owned(),
-                    replace: replace.to_owned(),
-                    fields,
-                    condition: r.get("condition").and_then(Value::as_str).map(str::to_owned),
-                    tasks: None,
-                }),
-                (Some(_), Some(_), None) => errors.push(format!("{at}: fields must be a list of field names")),
+            let length = match r.get("length") {
+                None | Some(Value::Null) => Some(None),
+                Some(n) => n.as_u64().and_then(|n| usize::try_from(n).ok()).map(Some),
+            };
+            let words = (
+                kind,
+                text("replace"),
+                text("from"),
+                text("to"),
+                text("prefix"),
+                text("suffix"),
+            );
+            match (pattern, words, fields, length) {
+                (
+                    Some(_),
+                    (Some(kind), Some(replace), Some(from), Some(to), Some(prefix), Some(suffix)),
+                    Some(fields),
+                    Some(length),
+                ) => {
+                    out.push(Rule {
+                        kind: if kind == "regex" {
+                            String::new()
+                        } else {
+                            kind.to_owned()
+                        },
+                        pattern: pattern.unwrap_or_default().to_owned(),
+                        replace: replace.to_owned(),
+                        from: from.to_owned(),
+                        to: to.to_owned(),
+                        length,
+                        prefix: prefix.to_owned(),
+                        suffix: suffix.to_owned(),
+                        fields,
+                        condition: r.get("condition").and_then(Value::as_str).map(str::to_owned),
+                        tasks: None,
+                    });
+                }
+                (Some(_), (Some(_), Some(_), Some(_), Some(_), Some(_), Some(_)), None, _) => {
+                    errors.push(format!("{at}: fields must be a list of field names"));
+                }
+                (Some(_), _, Some(_), None) => errors.push(format!("{at}: length must be a whole number")),
+                _ if !regex && kind.is_some() => errors.push(format!("{at}: from, to, prefix and suffix must be text")),
                 _ => errors.push(format!(
                     "{at}: must be {{ \"match\": \"…\", \"replace\": \"…\", \"fields\": [ … ] }}"
                 )),
@@ -973,19 +1012,7 @@ pub fn with_progress(text: &str, bars: &BTreeMap<String, Progress>) -> Result<St
 ///
 /// As [`with_commands`].
 pub fn with_transformations(text: &str, rules: &[Rule]) -> Result<String, SettingsError> {
-    let list: Vec<Value> = rules
-        .iter()
-        .map(|r| {
-            let mut o = Map::new();
-            o.insert("match".into(), r.pattern.clone().into());
-            o.insert("replace".into(), r.replace.clone().into());
-            o.insert("fields".into(), r.fields.clone().into());
-            if let Some(c) = r.condition() {
-                o.insert("condition".into(), c.into());
-            }
-            Value::Object(o)
-        })
-        .collect();
+    let list: Vec<Value> = rules.iter().map(Rule::to_json).collect();
     with_appearance(
         text,
         "transformations",

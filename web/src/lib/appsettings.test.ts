@@ -343,6 +343,29 @@ describe('appearance', () => {
     expect(JSON.parse(text).appearance.transformations[0]).toEqual({ ...rule, condition: 'project:FUL' });
   });
 
+  it('reads each kind of transformation with only the keys it uses', () => {
+    const { appearance, errors } = parseAppearance({
+      transformations: [
+        { kind: 'case', from: 'snake', to: 'title', match: 'x', fields: ['jira'] },
+        { kind: 'truncate', length: 20, fields: ['description'] },
+        { kind: 'affix', prefix: '> ', fields: ['annotations'], condition: ' +work ' },
+        { kind: 'regex', match: 'a', replace: 'b', fields: ['description'] },
+        { kind: 'truncate', length: 'long', fields: ['description'] },
+        { kind: 'case', to: 3, fields: ['description'] },
+      ],
+    });
+    expect(appearance.transformations).toEqual([
+      { kind: 'case', from: 'snake', to: 'title', fields: ['jira'] },
+      { kind: 'truncate', length: 20, fields: ['description'] },
+      { kind: 'affix', prefix: '> ', suffix: '', fields: ['annotations'], condition: '+work' },
+      { match: 'a', replace: 'b', fields: ['description'] },
+    ]);
+    expect(errors).toEqual([
+      'appearance.transformations[4]: length must be a whole number',
+      'appearance.transformations[5]: kind, from, to, prefix and suffix must be text',
+    ]);
+  });
+
   it('fills a bar from empty at the min to full at the max', () => {
     const r = { min: 0, max: 50 };
     expect(progressFraction(25, r)).toBe(0.5);

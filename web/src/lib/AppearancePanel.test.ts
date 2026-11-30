@@ -62,7 +62,9 @@ describe('the Transformations section', () => {
     button('Add a transformation').click();
     flushSync();
     type(document.querySelector<HTMLInputElement>('input[aria-label="Match"]')!, '(');
-    expect(document.querySelector('ul.err')?.textContent).toContain('transformation 1:');
+    const card = document.querySelector('fieldset.rule')!;
+    expect(card.classList.contains('bad')).toBe(true);
+    expect(card.querySelector('ul.err')?.textContent).not.toContain('transformation 1:');
     expect(apply().disabled).toBe(true);
     type(document.querySelector<HTMLInputElement>('input[aria-label="Match"]')!, jira.match);
     type(document.querySelector<HTMLInputElement>('input[aria-label="Replace"]')!, jira.replace);
@@ -82,5 +84,32 @@ describe('the Transformations section', () => {
     button('Remove transformation 1').click();
     flushSync();
     expect(matches()).toEqual([jira.match]);
+  });
+
+  it('draws each rule as a card of its own, with what its kind takes', async () => {
+    draw([jira, { kind: 'trim', fields: ['jira'] }]);
+    const cards = [...document.querySelectorAll('fieldset.rule')];
+    expect(cards.map((c) => c.querySelector('legend')?.textContent)).toEqual(['Transformation 1', 'Transformation 2']);
+    expect(cards[1].querySelector('input[aria-label="Match"]')).toBeNull();
+    const save = vi.spyOn(store, 'saveAppearance').mockResolvedValue();
+    const kind = document.querySelector<HTMLSelectElement>('select[aria-label="Kind of transformation 1"]')!;
+    kind.value = 'case';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(cards[0].querySelector('input[aria-label="Match"]')).toBeNull();
+    // No "to" yet: the engine says so under the card, and Apply waits.
+    expect(cards[0].querySelector('ul.err')?.textContent).toContain('to must be one of');
+    expect(apply().disabled).toBe(true);
+    const to = cards[0].querySelector<HTMLSelectElement>('select[aria-label="To"]')!;
+    to.value = 'title';
+    to.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(cards[0].querySelector('ul.err')).toBeNull();
+    apply().click();
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+    expect((save.mock.calls[0][0] as Appearance).transformations).toEqual([
+      { kind: 'case', from: 'any', to: 'title', fields: ['description'] },
+      { kind: 'trim', fields: ['jira'] },
+    ]);
   });
 });
