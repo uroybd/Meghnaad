@@ -316,7 +316,7 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
     let Some(raw) = row.extra.get(&col.name).filter(|v| !v.is_empty()) else {
         return filled_cell(row, col, def, rules);
     };
-    if def.is_some_and(|d| d.kind == "date") || col.kind == "date" {
+    if is_date(def, col) {
         return match raw.trim().parse::<f64>() {
             Ok(ts) if ts.is_finite() => date_cell(Some(ts as i64), col.format.as_deref(), ctx),
             _ => Cell::text(raw),
@@ -331,7 +331,7 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
         let at = d.values.iter().position(|v| v == raw);
         let shown = rules.words(&col.name, Some(&row.uuid), raw);
         return Cell {
-            choice: Some(at.and_then(|i| i64::try_from(i).ok()).unwrap_or(-1)),
+            choice: Some(choice_index(at)),
             label: (shown != *raw).then_some(shown),
             ..Cell::text(raw)
         };
@@ -350,12 +350,22 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
     }
 }
 
+/// Whether the UDA holds a date: by its type, or the report's column.
+fn is_date(def: Option<&Uda>, col: &Col) -> bool {
+    def.is_some_and(|d| d.kind == "date") || col.kind == "date"
+}
+
+/// A pill's `choice`: where its value is among the UDA's values, -1 (grey) when it is none of them.
+fn choice_index(at: Option<usize>) -> i64 {
+    at.and_then(|i| i64::try_from(i).ok()).unwrap_or(-1)
+}
+
 /// A UDA with no value, as the user's transformations fill it in (a rule matching `^$`, under a condition), or empty.
 /// Filled, one with choices is a pill coloured as the choice that reads the same once transformed (grey for none), and
 /// a string is read as Markdown.
 fn filled_cell(row: &Row, col: &Col, def: Option<&Uda>, rules: &Rules) -> Cell {
     let task = Some(row.uuid.as_str());
-    if !rules.applies(&col.name, task) || def.is_some_and(|d| d.kind == "date") || col.kind == "date" {
+    if !rules.applies(&col.name, task) || is_date(def, col) {
         return Cell::text("");
     }
     let shown = rules.apply(&col.name, task, "");
@@ -369,7 +379,7 @@ fn filled_cell(row: &Row, col: &Col, def: Option<&Uda>, rules: &Rules) -> Cell {
             .iter()
             .position(|v| !v.is_empty() && rules.words(&col.name, task, v) == words);
         return Cell {
-            choice: Some(at.and_then(|i| i64::try_from(i).ok()).unwrap_or(-1)),
+            choice: Some(choice_index(at)),
             label: Some(words),
             ..Cell::text(at.and_then(|i| d.values.get(i)).map_or("", String::as_str))
         };

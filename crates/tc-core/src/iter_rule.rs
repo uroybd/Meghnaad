@@ -4,7 +4,9 @@
 //! the forms `iter` takes, and read back from one the picker could have written (anything else stays in its
 //! Taskwarrior mode, as typed). Every front end calls these, so the rule is built one way.
 
+use crate::calendar::days_in_month;
 use serde::{Deserialize, Serialize};
+use taskchampion::chrono::{Datelike, NaiveDate};
 
 /// How often, by the unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,13 +19,20 @@ pub enum Freq {
 }
 
 impl Freq {
+    /// Each one by the word RRULE's `FREQ` writes.
+    const WORDS: [(Freq, &'static str); 4] = [
+        (Freq::Daily, "DAILY"),
+        (Freq::Weekly, "WEEKLY"),
+        (Freq::Monthly, "MONTHLY"),
+        (Freq::Yearly, "YEARLY"),
+    ];
+
     fn word(self) -> &'static str {
-        match self {
-            Freq::Daily => "DAILY",
-            Freq::Weekly => "WEEKLY",
-            Freq::Monthly => "MONTHLY",
-            Freq::Yearly => "YEARLY",
-        }
+        Freq::WORDS.iter().find(|(f, _)| *f == self).map_or("DAILY", |(_, w)| w)
+    }
+
+    fn parse(word: &str) -> Option<Freq> {
+        Freq::WORDS.iter().find(|(_, w)| *w == word).map(|(f, _)| *f)
     }
 
     fn unit(self) -> &'static str {
@@ -113,8 +122,8 @@ pub fn to_rrule(r: &CalendarRule) -> String {
         }
         _ => {}
     }
-    if let Some(until) = r.until.as_deref().and_then(ymd) {
-        parts.push(format!("UNTIL={:04}{:02}{:02}", until.0, until.1, until.2));
+    if let Some(until) = r.until.as_deref().and_then(day_of) {
+        parts.push(format!("UNTIL={}", until.format("%Y%m%d")));
     } else if let Some(n) = r.count.filter(|&n| n > 0) {
         parts.push(format!("COUNT={n}"));
     }
@@ -146,15 +155,7 @@ pub fn from_rrule(value: &str) -> Option<CalendarRule> {
         }
         seen.push(key);
         match key {
-            "FREQ" => {
-                freq = Some(match val {
-                    "DAILY" => Freq::Daily,
-                    "WEEKLY" => Freq::Weekly,
-                    "MONTHLY" => Freq::Monthly,
-                    "YEARLY" => Freq::Yearly,
-                    _ => return None,
-                });
-            }
+            "FREQ" => freq = Some(Freq::parse(val)?),
             "INTERVAL" => r.interval = val.parse().ok().filter(|&n| n >= 1)?,
             "BYDAY" => by_day = Some(val),
             "BYMONTHDAY" => r.month_day = Some(val.parse().ok().filter(|d| (1..=31).contains(d))?),
@@ -168,7 +169,7 @@ pub fn from_rrule(value: &str) -> Option<CalendarRule> {
                     return None;
                 }
                 let date = format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..]);
-                ymd(&date)?;
+                day_of(&date)?;
                 r.until = Some(date);
             }
             "COUNT" => r.count = Some(val.parse().ok().filter(|&n: &u32| n >= 1)?),
@@ -210,7 +211,7 @@ pub fn from_rrule(value: &str) -> Option<CalendarRule> {
 /// The rule the Calendar mode starts from for a task dated `date` (`2026-12-25`, its due date or today): every week on
 /// that day's weekday.
 pub fn default_for(date: &str) -> CalendarRule {
-    let day = ymd(date).map(|(y, m, d)| WEEKDAYS[weekday(y, m, d)]);
+    let day = day_of(date).map(weekday);
     CalendarRule {
         freq: Freq::Weekly,
         interval: 1,
@@ -225,12 +226,13 @@ pub fn default_for(date: &str) -> CalendarRule {
 
 /// The monthly choices for `date` (`2026-12-25`): on the 25th, on the fourth Friday, on the last Friday.
 pub fn month_choices(date: &str) -> Option<MonthChoices> {
-    let (y, m, d) = ymd(date)?;
+    let date = day_of(date)?;
+    let d = date.day();
     Some(MonthChoices {
         day: d,
         nth: i32::try_from((d - 1) / 7 + 1).ok()?.min(4),
-        weekday: WEEKDAYS[weekday(y, m, d)].to_owned(),
-        last: d + 7 > days_in_month(y, m),
+        weekday: weekday(date).to_owned(),
+        last: d + 7 > days_in_month(date.year(), date.month()),
     })
 }
 
@@ -297,36 +299,20 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-/// `2026-12-25` as numbers, when it is a day.
-fn ymd(s: &str) -> Option<(i32, u32, u32)> {
+/// `2026-12-25` (or the day of `2026-12-25T10:00`), when it is a day.
+fn day_of(s: &str) -> Option<NaiveDate> {
     let mut it = s.trim().splitn(3, '-');
     let (y, m, d) = (
         it.next()?.parse().ok()?,
         it.next()?.parse().ok()?,
         it.next()?.get(..2)?.parse().ok()?,
     );
-    ((1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m)).then_some((y, m, d))
+    NaiveDate::from_ymd_opt(y, m, d)
 }
 
-fn days_in_month(y: i32, m: u32) -> u32 {
-    match m {
-        4 | 6 | 9 | 11 => 30,
-        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
-        2 => 28,
-        _ => 31,
-    }
-}
-
-/// The weekday of a day, 0 for Monday (days from the civil epoch, 1970-01-01 a Thursday).
-fn weekday(y: i32, m: u32, d: u32) -> usize {
-    let y = i64::from(if m <= 2 { y - 1 } else { y });
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (i64::from(m) + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0)
+/// The day's weekday as RRULE writes it (`FR`).
+fn weekday(day: NaiveDate) -> &'static str {
+    WEEKDAYS[day.weekday().num_days_from_monday() as usize]
 }
 
 #[cfg(test)]

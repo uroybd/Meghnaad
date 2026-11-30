@@ -6,23 +6,11 @@
 //! The front end fetches the calendar (the Worker does it for the page, which a calendar host's CORS rules would stop) and
 //! hands the text here.
 
+use crate::calendar::days_in_month as days_in;
 use crate::holidays::{clean_name, compose, entry_key, slug, Built, Meta, Name};
 use std::collections::BTreeSet;
 
 type Date = (i32, u32, u32);
-
-fn is_leap(y: i32) -> bool {
-    (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
-}
-
-fn days_in(y: i32, m: u32) -> u32 {
-    match m {
-        2 if is_leap(y) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
 
 fn valid((y, m, d): Date) -> bool {
     (1..=12).contains(&m) && d >= 1 && d <= days_in(y, m)

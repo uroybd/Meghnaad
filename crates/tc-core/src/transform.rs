@@ -76,23 +76,19 @@ enum Style {
     Kebab,
 }
 
-/// The `from` words, in the order a form offers them; an empty one is `any`.
-pub const CASE_FROM: [&str; 6] = ["any", "words", "camel", "pascal", "snake", "kebab"];
-/// The `to` words, in the order a form offers them.
-pub const CASE_TO: [&str; 9] = [
-    "lower", "upper", "title", "sentence", "camel", "pascal", "snake", "kebab", "constant",
+/// The `from` words with what each means, in the order a form offers them; an empty one is `any`.
+const STYLES: [(&str, Style); 6] = [
+    ("any", Style::Any),
+    ("words", Style::Words),
+    ("camel", Style::Camel),
+    ("pascal", Style::Pascal),
+    ("snake", Style::Snake),
+    ("kebab", Style::Kebab),
 ];
 
 fn style(word: &str) -> Option<Style> {
-    Some(match word {
-        "" | "any" => Style::Any,
-        "words" => Style::Words,
-        "camel" => Style::Camel,
-        "pascal" => Style::Pascal,
-        "snake" => Style::Snake,
-        "kebab" => Style::Kebab,
-        _ => return None,
-    })
+    let word = if word.is_empty() { "any" } else { word };
+    STYLES.iter().find(|(w, _)| *w == word).map(|(_, s)| *s)
 }
 
 /// How a case rule writes the words (`to`).
@@ -109,19 +105,26 @@ enum Target {
     Constant,
 }
 
+/// The `to` words with what each means, in the order a form offers them.
+const TARGETS: [(&str, Target); 9] = [
+    ("lower", Target::Lower),
+    ("upper", Target::Upper),
+    ("title", Target::Title),
+    ("sentence", Target::Sentence),
+    ("camel", Target::Camel),
+    ("pascal", Target::Pascal),
+    ("snake", Target::Snake),
+    ("kebab", Target::Kebab),
+    ("constant", Target::Constant),
+];
+
 fn target(word: &str) -> Option<Target> {
-    Some(match word {
-        "lower" => Target::Lower,
-        "upper" => Target::Upper,
-        "title" => Target::Title,
-        "sentence" => Target::Sentence,
-        "camel" => Target::Camel,
-        "pascal" => Target::Pascal,
-        "snake" => Target::Snake,
-        "kebab" => Target::Kebab,
-        "constant" => Target::Constant,
-        _ => return None,
-    })
+    TARGETS.iter().find(|(w, _)| *w == word).map(|(_, t)| *t)
+}
+
+/// The words of a table, joined for a message.
+fn words_of<T>(table: &[(&str, T)]) -> String {
+    table.iter().map(|(w, _)| *w).collect::<Vec<_>>().join(", ")
 }
 
 /// One rule as `settings.json` keeps it. Only the keys its kind uses mean anything.
@@ -133,9 +136,10 @@ pub struct Rule {
     #[serde(rename = "match")]
     pub pattern: String,
     pub replace: String,
-    /// `case`: how the words are written now ([`CASE_FROM`]).
+    /// `case`: how the words are written now (`any`, `words`, `camel`, `pascal`, `snake` or `kebab`).
     pub from: String,
-    /// `case`: how to write them ([`CASE_TO`]).
+    /// `case`: how to write them (`lower`, `upper`, `title`, `sentence`, `camel`, `pascal`, `snake`, `kebab` or
+    /// `constant`).
     pub to: String,
     /// `truncate`: the most characters to keep.
     pub length: Option<usize>,
@@ -206,13 +210,13 @@ fn op(r: &Rule) -> Result<Op, String> {
             return Err(format!(
                 "{} is not a kind of transformation ({})",
                 r.kind,
-                Kind::ALL.map(|(w, _)| w).join(", ")
+                words_of(&Kind::ALL)
             ))
         }
         Some(Kind::Regex) => Op::Regex(compile(&r.pattern)?, r.replace.clone()),
         Some(Kind::Case) => {
-            let from = style(&r.from).ok_or_else(|| format!("from must be one of {}", CASE_FROM.join(", ")))?;
-            let to = target(&r.to).ok_or_else(|| format!("to must be one of {}", CASE_TO.join(", ")))?;
+            let from = style(&r.from).ok_or_else(|| format!("from must be one of {}", words_of(&STYLES)))?;
+            let to = target(&r.to).ok_or_else(|| format!("to must be one of {}", words_of(&TARGETS)))?;
             Op::Case(from, to)
         }
         Some(Kind::Trim) => Op::Trim,
@@ -544,14 +548,14 @@ pub fn check(rules: &[Rule], fields: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_pattern_between_slashes_is_what_is_inside_them() {
         assert_eq!(compile("/^a+$/").map(|r| r.as_str().to_owned()), Ok("^a+$".to_owned()));
         assert_eq!(compile("a/b").map(|r| r.as_str().to_owned()), Ok("a/b".to_owned()));
         assert!(compile("//").is_err());
     }
-
-    use super::*;
 
     fn jira(fields: &[&str]) -> Rule {
         Rule {

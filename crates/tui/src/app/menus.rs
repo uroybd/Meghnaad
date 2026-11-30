@@ -61,12 +61,13 @@ impl App {
                 };
                 // As if typed at the command line: it expands, chains, and runs here or on the terminal. Marked tasks
                 // (their uuids, space-separated) go a batch at a time, each batch while the last worked.
-                let uuids: Vec<String> = uuid.split_whitespace().map(str::to_owned).collect();
                 self.marks.clear();
                 // An iterative task (`+ITERATIVE`) gets the command without its `status:`, which Taskwarrior refuses
                 // on one (`tc_core::board_move`); the others get it as it is.
-                let (iterative, others): (Vec<String>, Vec<String>) =
-                    uuids.into_iter().partition(|u| self.is_iterative(u));
+                let (iterative, others): (Vec<String>, Vec<String>) = uuid
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .partition(|u| self.is_iterative(u));
                 let mut lines: Vec<String> = super::selection::batches(&others, std::slice::from_ref(&name))
                     .iter()
                     .map(|words| words.join(" "))
