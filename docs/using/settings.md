@@ -267,8 +267,8 @@ it. They apply to tables, the phone's cards, the task's details and, in the
 [terminal app](../terminal.md), report rows (where a link is a terminal hyperlink).
 
 A rule also runs on a UDA the task has no value for, as on an empty text, so it can fill one in: `^$` matches only the
-empty text, and `^.*$` any text, empty or not, once. The pattern is written bare, with no `/` around it (`/.+/` looks
-for slashes). With a condition, a field can say what a task's state means where nothing is stored:
+empty text, and `^.*$` any text, empty or not, once. A pattern may be written bare or between slashes, as Taskwarrior
+writes one: `/^$/` is `^$`. With a condition, a field can say what a task's state means where nothing is stored:
 
 ```json
 { "match": "^$", "replace": "Todo", "fields": ["progressState"], "condition": "+PENDING" },

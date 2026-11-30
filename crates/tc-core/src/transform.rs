@@ -9,7 +9,8 @@
 //! A rule names the fields it runs on (`description`, `annotations`, or a string UDA): there is no wildcard, so a field
 //! no rule names is never looked at. Its `kind` says what it does ([`Kind`]); with none it is a find and replace.
 //! Patterns are the `regex` crate's syntax read over the UTF-8 bytes with Unicode off, as [`crate::rx`] reads them
-//! (`\w`, `\d`, `\b` are ASCII); inline flags such as `(?i)` work. The replacement takes `$1` and `${name}`. A rule that
+//! (`\w`, `\d`, `\b` are ASCII); inline flags such as `(?i)` work. A pattern written `/like this/`, as Taskwarrior writes
+//! one, is what is inside the slashes. The replacement takes `$1` and `${name}`. A rule that
 //! can't run (a pattern that does not compile, a case it does not know) is left out, and [`check`] says why.
 //!
 //! A rule may have a `condition`, a Taskwarrior filter (spec 0030): it then runs only on the tasks that match it. Which
@@ -428,6 +429,11 @@ impl Compiled {
 pub struct Rules(Vec<Compiled>);
 
 fn compile(pattern: &str) -> Result<Regex, String> {
+    // `/pattern/`, as Taskwarrior writes a regex, is the pattern inside the slashes.
+    let pattern = pattern
+        .strip_prefix('/')
+        .and_then(|p| p.strip_suffix('/'))
+        .unwrap_or(pattern);
     if pattern.is_empty() {
         return Err("the pattern is empty".into());
     }
@@ -538,6 +544,13 @@ pub fn check(rules: &[Rule], fields: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_pattern_between_slashes_is_what_is_inside_them() {
+        assert_eq!(compile("/^a+$/").map(|r| r.as_str().to_owned()), Ok("^a+$".to_owned()));
+        assert_eq!(compile("a/b").map(|r| r.as_str().to_owned()), Ok("a/b".to_owned()));
+        assert!(compile("//").is_err());
+    }
+
     use super::*;
 
     fn jira(fields: &[&str]) -> Rule {
