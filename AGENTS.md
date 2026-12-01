@@ -174,6 +174,10 @@ run `npm run format` after editing any code, not just at the end.
   (table headers, cells, lines), key by index, because a duplicate key breaks the list.
 - A bare `store.x;` inside `$effect` to subscribe to it is written `void store.x;`.
 - Don't hand-format around the formatters. Markdown in `docs/` and the README is hand-wrapped and not run through Prettier.
+- A change to what a table cell shows changes spec 0042's shared fixture (`crates/tc-core/tests/fixtures/view/`), which
+  the engine, the terminal, the web and the phone all draw: `UPDATE_VIEW_FIXTURE=1 cargo test -p tc-core --test
+  view_fixture` writes its `expected.json` anew; review that diff. A new role a cell's look can carry goes in each front
+  end's `CELL_ROLES` (how it is drawn), or their tests fail.
 - If a change touches sync, the Worker or crypto, also run `./scripts/interop-local.sh` (needs the `tw-s3` Docker
   container and a built Worker; see the README).
 

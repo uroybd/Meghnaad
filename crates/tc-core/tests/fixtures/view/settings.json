@@ -1,0 +1,14 @@
+{
+  "version": 7,
+  "appearance": {
+    "idFallback": true,
+    "transformations": [
+      { "kind": "trim", "fields": ["description"] },
+      { "kind": "truncate", "length": 24, "fields": ["description"] },
+      { "match": "^([A-Z]+)-(\\d+)$", "replace": "[$1-$2](https://tracker.example/$1-$2)", "fields": ["plan"] },
+      { "kind": "case", "from": "snake", "to": "title", "fields": ["stage"] },
+      { "kind": "affix", "prefix": "Note: ", "suffix": "", "fields": ["annotations"] },
+      { "kind": "affix", "prefix": "★ ", "suffix": "", "fields": ["size"], "condition": "+home" }
+    ]
+  }
+}

@@ -93,6 +93,25 @@ export function pillPlace(look: CellLook | undefined): number | null | undefined
 }
 
 /**
+ * How the web app draws each role a cell's look can carry (`tc_core::cells::ROLES`, the engine's `cell_roles`; spec
+ * 0042): the taskrc's colour for it where the look carries one, else this app's own look. A test fails when the engine
+ * gives a role that is not here.
+ */
+export const CELL_ROLES: Record<string, string> = {
+  'uda.<name>': 'the taskrc’s colour for the field, on the cell (`look.style`)',
+  'uda.<name>.<value>': 'the taskrc’s colour for the value; a priority’s `pri-*` class; a pill’s own hue',
+  'choice.<n>': 'a pill, in the colour of its place among the values (`pillColor`)',
+  'choice.other': 'a grey pill',
+  urgency: 'nothing more than its band',
+  'urgency.low': 'the `urg-low` class',
+  'urgency.mid': 'the `urg-mid` class',
+  'urgency.high': 'the `urg-high` class',
+  'urgency.crit': 'the `urg-crit` class',
+  dim: 'the `dim` class',
+  multiline: 'the `multiline` class: its lines kept',
+};
+
+/**
  * The CSS classes a cell's roles are drawn with (spec 0042): this app's own look for them, where the taskrc gives no
  * colour. `uda.priority.H` is `pri-h`, `urgency.crit` is `urg-crit`, `dim` and `multiline` are themselves.
  */

@@ -489,6 +489,26 @@ pub fn choice(name: &str, value: &str, choice: i64, taskrc: &BTreeMap<String, St
     ground.fg(own.unwrap_or(place)).add_modifier(Modifier::BOLD)
 }
 
+/// How the terminal draws each role a cell's look can carry (`tc_core::cells::ROLES`, spec 0042), as `task` draws a
+/// table: a row in its colour, from the taskrc's rules (`tc_core::color`), and a cell styled on its own only where this
+/// app draws more than `task` does. A test fails when the engine gives a role that is not here.
+pub const CELL_ROLES: &[(&str, &str)] = &[
+    ("uda.<name>", "the row's colour"),
+    ("uda.<name>.<value>", "the row's colour; a pill's own (`pill_style`)"),
+    (
+        "choice.<n>",
+        "a pill, in the colour of its place among the values (`pill_style`)",
+    ),
+    ("choice.other", "a grey pill"),
+    ("urgency", "the row's colour"),
+    ("urgency.low", "the row's colour"),
+    ("urgency.mid", "the row's colour"),
+    ("urgency.high", "the row's colour"),
+    ("urgency.crit", "the row's colour"),
+    ("dim", "dim text (`ui::lines`)"),
+    ("multiline", "a line of the table for each of its lines (`ui::lines`)"),
+];
+
 /// A pill's colour from the engine's look (spec 0042): the taskrc's colour for its value where it gives one, else the
 /// colour of its place among the values (a chart's colour for it); grey for a value not among them, and for every pill
 /// with the `mono` theme. The taskrc's colour is its foreground, or its background where it has none (or is inverse),

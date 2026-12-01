@@ -1,0 +1,92 @@
+[
+  {
+    "id": 0,
+    "description": "Finished thing",
+    "end": "20261005T000000Z",
+    "entry": "20261004T000000Z",
+    "modified": "20261005T000000Z",
+    "size": "M",
+    "status": "completed",
+    "uuid": "44444444-4444-4444-8444-444444444444",
+    "urgency": 0.317808
+  },
+  {
+    "id": 1,
+    "description": "Write the plan",
+    "due": "20261008T123000Z",
+    "entry": "20261001T000000Z",
+    "estimate": 2.5,
+    "modified": "20261001T000000Z",
+    "plan": "ABC-12",
+    "priority": "H",
+    "project": "Home.Kitchen",
+    "ship": "20261010T000000Z",
+    "size": "L",
+    "stage": "in_progress",
+    "status": "pending",
+    "uuid": "11111111-1111-4111-8111-111111111111",
+    "annotations": [
+      {
+        "entry": "20261006T090000Z",
+        "description": "asked **Sam** about it"
+      }
+    ],
+    "tags": [
+      "home",
+      "next"
+    ],
+    "urgency": 44.0342
+  },
+  {
+    "id": 2,
+    "description": "  Blocked by the plan  ",
+    "entry": "20261002T000000Z",
+    "estimate": 1.0,
+    "modified": "20261002T000000Z",
+    "plan": "line one\nline two",
+    "priority": "M",
+    "project": "Work",
+    "size": "XL",
+    "stage": "product_review",
+    "status": "pending",
+    "uuid": "22222222-2222-4222-8222-222222222222",
+    "depends": [
+      "11111111-1111-4111-8111-111111111111"
+    ],
+    "urgency": 0.228767
+  },
+  {
+    "id": 3,
+    "description": "Wait for the delivery of a very long parcel",
+    "entry": "20261003T000000Z",
+    "modified": "20261003T000000Z",
+    "priority": "L",
+    "size": "S",
+    "status": "pending",
+    "uuid": "33333333-3333-4333-8333-333333333333",
+    "wait": "20270101T000000Z",
+    "urgency": -0.876712
+  },
+  {
+    "id": 4,
+    "description": "Unsorted",
+    "due": "20261001T000000Z",
+    "entry": "20261004T000000Z",
+    "modified": "20261004T000000Z",
+    "stage": "shipped",
+    "status": "pending",
+    "uuid": "55555555-5555-4555-8555-555555555555",
+    "urgency": 12.3178
+  },
+  {
+    "id": 5,
+    "description": "Call the bank",
+    "entry": "20261006T000000Z",
+    "modified": "20261006T000000Z",
+    "priority": "H",
+    "size": "M",
+    "status": "pending",
+    "uuid": "66666666-6666-4666-8666-666666666666",
+    "urgency": 6.30685
+  }
+]

@@ -18,7 +18,7 @@ pub struct Col {
     pub kind: String,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default)]
 pub struct Note {
     #[serde(default)]
     entry: i64,
@@ -26,8 +26,9 @@ pub struct Note {
     text: String,
 }
 
-/// The parts of a task a cell reads (the engine's row, which has more).
-#[derive(Deserialize, Default)]
+/// The parts of a task a cell reads (the engine's row, which has more). It is written as the front ends hold a row, so
+/// a row made from `task export` can be handed to them (spec 0042's shared fixture).
+#[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Row {
     uuid: String,
@@ -450,10 +451,7 @@ fn description_cell(row: &Row, format: Option<&str>, ctx: &Ctx, rules: &Rules) -
         format!(" [{}]", shown.len())
     };
     match format {
-        Some("desc") => Cell {
-            blocks: rules.tree(Some(transform::DESCRIPTION), Some(&row.uuid), &row.description),
-            ..Cell::text(&row.description)
-        },
+        Some("desc") => shown_as(rules, transform::DESCRIPTION, row, &row.description),
         // Like Taskwarrior: each annotation follows the description with its date.
         Some("oneline") => Cell::text(
             std::iter::once(row.description.clone())
@@ -469,17 +467,34 @@ fn description_cell(row: &Row, format: Option<&str>, ctx: &Ctx, rules: &Rules) -
             notes: non_empty(
                 shown
                     .iter()
-                    .map(|n| NoteCell {
-                        at: at(n),
-                        text: n.text.clone(),
-                        entry: n.entry,
-                        blocks: rules.tree(Some(transform::ANNOTATIONS), Some(&row.uuid), &n.text),
+                    .map(|n| {
+                        let Cell { text, blocks, .. } = shown_as(rules, transform::ANNOTATIONS, row, &n.text);
+                        NoteCell {
+                            at: at(n),
+                            text,
+                            entry: n.entry,
+                            blocks,
+                        }
                     })
                     .collect(),
             ),
-            blocks: rules.tree(Some(transform::DESCRIPTION), Some(&row.uuid), &row.description),
-            ..Cell::text(&row.description)
+            ..shown_as(rules, transform::DESCRIPTION, row, &row.description)
         },
+    }
+}
+
+/// `text`, `field` of the row's task, as the user's transformations show it: Markdown (the stored text, and its tree
+/// in `blocks`, which is what is drawn), or plain text, the rules' result itself (a trimmed description, a value in
+/// title case), which before spec 0042's fixture was left as stored.
+fn shown_as(rules: &Rules, field: &str, row: &Row, text: &str) -> Cell {
+    let task = Some(row.uuid.as_str());
+    match rules.tree(Some(field), task, text) {
+        Some(blocks) => Cell {
+            blocks: Some(blocks),
+            ..Cell::text(text)
+        },
+        None if rules.applies(field, task) => Cell::text(rules.apply(field, task, text)),
+        None => Cell::text(text),
     }
 }
 
@@ -530,11 +545,10 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
         .look(pill(&col.name, raw, at), ctx);
     }
     // A string may hold Markdown; a multi-line value keeps its lines instead of running them together.
-    let cell = Cell {
-        blocks: def
-            .filter(|d| d.kind == "string")
-            .and_then(|_| rules.tree(Some(&col.name), Some(&row.uuid), raw)),
-        ..Cell::text(raw)
+    let cell = if def.is_some_and(|d| d.kind == "string") {
+        shown_as(rules, &col.name, row, raw)
+    } else {
+        Cell::text(raw)
     };
     if raw.contains('\n') {
         cell.cls("multiline").look(vec!["multiline".into()], ctx)
@@ -990,6 +1004,30 @@ mod tests {
         assert_eq!(one("other", row.clone(), ctx.clone()).blocks, None);
         assert_eq!(one("description.truncated", row.clone(), ctx).blocks, None);
         assert_eq!(one("description", row, json!({})).blocks, None);
+    }
+
+    #[test]
+    fn a_rule_whose_result_is_plain_text_is_what_the_cell_shows() {
+        // Trim, title case, an affix: no Markdown comes of them, and the cell shows the result, not what is stored.
+        let ctx = json!({
+            "udas": { "team": { "type": "string" } },
+            "transformations": [
+                { "kind": "trim", "fields": ["description"] },
+                { "kind": "case", "from": "snake", "to": "title", "fields": ["annotations", "team"] },
+                { "kind": "affix", "prefix": "@", "fields": ["team"] },
+            ]
+        });
+        let row = json!({ "description": "  tidy up  ", "annotations": [{ "entry": NOW, "text": "asked_the_vendor" }],
+                          "extra": { "team": "data_platform" } });
+        let d = one("description", row.clone(), ctx.clone());
+        assert_eq!((d.text.as_str(), d.blocks.is_none()), ("tidy up", true));
+        assert_eq!(d.notes.unwrap()[0].text, "Asked The Vendor");
+        assert_eq!(one("description.desc", row.clone(), ctx.clone()).text, "tidy up");
+        let team = one("team", row.clone(), ctx.clone());
+        assert_eq!(team.text, "@Data Platform");
+        // What is stored stays the cell's value.
+        assert_eq!(team.value.as_deref(), Some("data_platform"));
+        assert_eq!(one("description", row, json!({})).text, "  tidy up  ");
     }
 
     #[test]

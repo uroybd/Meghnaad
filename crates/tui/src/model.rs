@@ -89,16 +89,28 @@ pub struct Look<'a> {
 /// What a cell needs besides the task (the engine's `Ctx::of`), with the local zone's offset at each moment the rows
 /// hold (it changes with summer time).
 pub fn ctx(cfg: &Config, report: &str, moments: impl Iterator<Item = i64>, now: i64, look: Look<'_>) -> Ctx {
+    ctx_in(cfg, report, moments, now, look, local_offset)
+}
+
+/// [`ctx`] in the zone `offset` gives (seconds east of UTC at a moment): a test's fixed zone.
+pub fn ctx_in(
+    cfg: &Config,
+    report: &str,
+    moments: impl Iterator<Item = i64>,
+    now: i64,
+    look: Look<'_>,
+    offset: impl Fn(i64) -> i32,
+) -> Ctx {
     let mut at: BTreeSet<i64> = moments.collect();
     at.insert(now);
-    let offsets: Vec<(i64, i32)> = at.into_iter().map(|t| (t, local_offset(t))).collect();
+    let offsets: Vec<(i64, i32)> = at.into_iter().map(|t| (t, offset(t))).collect();
     Ctx::of(
         cfg,
         Some(report),
         look.rules,
         look.id_fallback,
         now,
-        local_offset(now),
+        offset(now),
         offsets,
     )
 }
@@ -226,22 +238,19 @@ pub struct Report {
     pub heads: Vec<Option<String>>,
 }
 
-/// The column specs of a report (`due.relative` is `due` written `relative`).
+/// The columns of a report as the engine describes them (`due.relative` is `due` written `relative`, with the kind of
+/// value it holds), and their labels: the report's own, else Taskwarrior's for the column.
 pub fn columns(cfg: &Config, report: &str) -> (Vec<Col>, Vec<String>) {
     let Some(def) = cfg.reports.get(report) else {
         return (Vec::new(), Vec::new());
     };
-    let cols = def
-        .columns
-        .iter()
-        .filter_map(|spec| {
-            let (name, format) = spec
-                .split_once('.')
-                .map_or((spec.as_str(), None), |(n, f)| (n, Some(f)));
-            serde_json::from_value(json!({ "name": name, "format": format })).ok()
+    tc_core::run::describe_columns(&def.columns, &def.labels, cfg)
+        .into_iter()
+        .filter_map(|c| {
+            let col = serde_json::from_value(json!({ "name": c.name, "format": c.format, "kind": c.kind })).ok()?;
+            Some((col, c.label))
         })
-        .collect();
-    (cols, def.labels.clone())
+        .unzip()
 }
 
 /// A report's tasks, from `task <filter> export <report>`: the report's own filter and sort applied by Taskwarrior.

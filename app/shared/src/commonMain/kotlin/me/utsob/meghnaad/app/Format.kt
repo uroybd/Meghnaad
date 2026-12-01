@@ -67,6 +67,25 @@ fun CellLook?.pillPlace(): Int? {
     return null
 }
 
+/**
+ * How the phone draws each role a cell's look can carry (`tc_core::cells::ROLES`, the engine's `cell_roles`; spec
+ * 0042): the taskrc's colour for it where the look carries one, else this app's theme. A test fails when the engine
+ * gives a role that is not here.
+ */
+val CELL_ROLES: Map<String, String> = mapOf(
+    "uda.<name>" to "the field's value, in the row's tone",
+    "uda.<name>.<value>" to "a priority's tone and its pill's wash (the taskrc's colour first); a pill's own hue",
+    "choice.<n>" to "a pill, in the colour of its place among the values (pillColor)",
+    "choice.other" to "a grey pill",
+    "urgency" to "nothing more than its band",
+    "urgency.low" to "the quiet tone",
+    "urgency.mid" to "the base tone, medium weight",
+    "urgency.high" to "the warning tone",
+    "urgency.crit" to "the error tone, bold",
+    "dim" to "the quiet tone",
+    "multiline" to "more lines before it is cut",
+)
+
 /** Whether [role] is one of the look's roles. */
 fun CellLook?.has(role: String): Boolean = this?.roles?.contains(role) == true
 

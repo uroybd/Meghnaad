@@ -1,0 +1,22 @@
+# Spec 0042's shared fixture: a report of every kind of cell, as the web, the phone and the terminal draw it.
+dateformat=Y-M-D H:N
+uda.size.type=string
+uda.size.label=Size
+uda.size.values=S,M,L,XL
+uda.stage.type=string
+uda.stage.label=Stage
+uda.stage.values=in_progress,product_review,
+uda.estimate.type=numeric
+uda.estimate.label=Est
+uda.plan.type=string
+uda.plan.label=Plan
+uda.ship.type=date
+uda.ship.label=Ship
+color.uda.size.L=bold red
+color.uda.stage.none=underline
+color.uda.priority.H=bold magenta
+report.view.description=Every kind of cell
+report.view.columns=id,description,project,tags,priority,due,due.relative,size,stage,estimate,plan,ship,depends.indicator,urgency
+report.view.labels=ID,Description,Project,Tags,P,Due,In,Size,Stage,Est,Plan,Ship,D,Urg
+report.view.filter=status:pending or status:waiting or status:completed
+report.view.dateformat=D.M.Y

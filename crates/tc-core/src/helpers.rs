@@ -416,6 +416,9 @@ fn dispatch(name: &str, a: &Args) -> Result<serde_json::Value, String> {
             &a.req::<crate::cells::Given>(2)?.ctx()
         )),
         // Which columns show nothing in any row (`format_cells`' `empty`), for a table formatted a few rows at a time.
+        // Every role a cell's look can carry, as patterns (`uda.<name>.<value>`): each front end's test checks it maps
+        // them all.
+        "cell_roles" => json!(crate::cells::ROLES),
         "empty_columns" => json!(crate::cells::empty_columns(
             &a.req::<Vec<crate::cells::Col>>(0)?,
             &a.req::<Vec<crate::cells::Row>>(1)?,
