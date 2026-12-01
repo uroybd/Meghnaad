@@ -486,7 +486,8 @@ impl Rules {
 }
 
 /// A style with every colour as a palette index: what the page needs, and what is sent to it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Resolved {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub bold: bool,

@@ -413,6 +413,12 @@ fn dispatch(name: &str, a: &Args) -> Result<serde_json::Value, String> {
             &a.req::<Vec<crate::cells::Row>>(1)?,
             &a.req::<crate::cells::Ctx>(2)?
         )),
+        // Which columns show nothing in any row (`format_cells`' `empty`), for a table formatted a few rows at a time.
+        "empty_columns" => json!(crate::cells::empty_columns(
+            &a.req::<Vec<crate::cells::Col>>(0)?,
+            &a.req::<Vec<crate::cells::Row>>(1)?,
+            &a.req::<crate::cells::Ctx>(2)?
+        )),
         "command_names" => json!(crate::complete::COMMANDS.iter().map(|(c, _)| *c).collect::<Vec<_>>()),
         "command_named" => json!(command_named(
             &a.req::<String>(0)?,

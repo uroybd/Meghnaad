@@ -67,6 +67,7 @@ describe('formatCells', () => {
     expect(cell(col('id'), row({ id: null }), { ...ctx, idFallback: true })).toEqual({
       text: 'aaaaaaaa',
       cls: 'dim',
+      look: { roles: ['dim'] },
       uuid: row().uuid,
     });
     expect(cell(col('project'), row({ project: 'Home.Kitchen' })).segments).toEqual(projectSegments('Home.Kitchen'));

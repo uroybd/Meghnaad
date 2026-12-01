@@ -244,3 +244,23 @@ phone's gain would be smaller than formatting only what is shown.
 - Left: the criterion "the terminal app passes the engine nothing written by hand" holds for its tables; its task info
   (`info.rs`) still reads `export` itself, which step 3 moves. Next: step 2.
 
+**2026-12-01, step 2a built (the engine's cells grow).** Step 2 is committed in parts: (a) the engine, (b) the
+terminal draws from it, (c) the web, (d) the phone, (e) `cls` and `choice` go and one fixture holds every front end
+to the same cells.
+
+- `tc_core::cells::Cell` gains `value` (the stored value where it differs from `text`: a date's seconds, the whole
+  uuid under a short one, the urgency unrounded), `empty`, and `look` (`roles`, and `style`: the taskrc's own for the
+  last role it sets, from `Ctx`'s new `colors`, which `Ctx::of` fills with `color::palette_for_page`). `ROLES` lists
+  every role. Roles given: a pill `uda.<name>`, `uda.<name>.<value|none>`, `choice.<n>|choice.other`; priority
+  `uda.priority`, `uda.priority.<P>`; urgency `urgency`, `urgency.<low|mid|high|crit>`; `dim`; `multiline`.
+- `empty_columns` (and the helper of that name): which columns are empty in every row, a column's cells made only
+  until one shows something. `format`'s `empty` now counts a pill's words too (a filled pill with no value and only
+  its words was counted empty).
+- Departures: `segment.dot` dropped from the roles (the dots are drawn inside a project's parts, not a cell's style);
+  `cells_ctx` waits for step 2c, where the web first needs it.
+- To decide in 2b–2d: Taskwarrior's defaults include `color.uda.priority.H/M/L` (`color255`, `color250`,
+  `color245`), so a priority cell always carries a style, and the rule "draw `style` where there is one" would draw
+  priority cells grey where each front end now draws its own priority colours.
+- Checks: format, lint, `cargo test` (1343), web tests (1074), `npm run check`, Kotlin `:shared:testDebugUnitTest`
+  (513): all pass.
+

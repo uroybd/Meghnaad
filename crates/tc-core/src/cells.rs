@@ -168,6 +168,10 @@ pub struct Ctx {
     /// `appearance.idFallback`: a task with no ID (done, deleted) shows its short uuid, dimmed, in the `id` column
     /// rather than `task`'s `-`.
     id_fallback: bool,
+    /// The taskrc's colours in force, by name without `color.` (`uda.priority.H`), as palette indexes
+    /// (`color::palette_for_page`): what a cell's [`Look::style`] is taken from. Empty: no style, the front end's
+    /// defaults.
+    colors: BTreeMap<String, crate::color::Resolved>,
 }
 
 impl Ctx {
@@ -227,6 +231,7 @@ impl Ctx {
             journal: cfg.journal().map(|(start, stop)| Journal { start, stop }),
             transformations: transformations.to_vec(),
             id_fallback,
+            colors: crate::color::palette_for_page(cfg),
         }
     }
 
@@ -294,6 +299,58 @@ pub struct Cell {
     /// them: what its pill says. The colour still follows `text`, the value stored.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The value stored, where it is not what `text` shows: a date as its seconds, a choice's value under its words, a
+    /// task's whole uuid under its short one. What an operation reads (copying, a form's starting value), never what
+    /// is drawn. None where `text` is the value, or there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// The cell shows nothing: no text, no pill's words, no notes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub empty: bool,
+    /// How it is styled (spec 0042): a front end draws `look.style` where there is one, else its own default for the
+    /// last of `look.roles` it has one for. None for a cell with no styling of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
+}
+
+/// How a cell is styled: what it is, and the taskrc's own style for it.
+#[derive(Serialize, Debug, PartialEq, Clone, Default)]
+pub struct Look {
+    /// What the cell is, most particular last: the taskrc's colour names where it has one (`uda.priority.H`), ours
+    /// where it has none (`choice.2`). Every role is one of [`ROLES`].
+    pub roles: Vec<String>,
+    /// The taskrc's style for the most particular role it sets a colour for (`color.uda.progressState.review`), as
+    /// palette indexes. A front end draws it as its medium draws a taskrc colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<crate::color::Resolved>,
+}
+
+/// Every role a cell's [`Look`] can name, `<name>` and `<value>` standing for a UDA's and its value's, `<n>` for a
+/// number. Each front end maps each of them to its own default; a test on each keeps that so.
+pub const ROLES: &[&str] = &[
+    // A UDA's value; with choices it is a pill. `uda.<name>.none` for a pill with no value, as the taskrc names it.
+    "uda.<name>",
+    "uda.<name>.<value>",
+    // A pill's place among the UDA's values (from 0), which picks its default hue; a value not among them is grey.
+    "choice.<n>",
+    "choice.other",
+    // How pressing an urgency is: 15 and over crit, 10 high, 5 mid, below that low.
+    "urgency",
+    "urgency.low",
+    "urgency.mid",
+    "urgency.high",
+    "urgency.crit",
+    // Quiet text (a finished task's short uuid where its id would be), and a value of several lines.
+    "dim",
+    "multiline",
+];
+
+impl Look {
+    /// The roles, and the taskrc's style for the last of them it sets.
+    fn of(roles: Vec<String>, ctx: &Ctx) -> Look {
+        let style = roles.iter().rev().find_map(|r| ctx.colors.get(r).copied());
+        Look { roles, style }
+    }
 }
 
 impl Cell {
@@ -306,6 +363,11 @@ impl Cell {
 
     fn cls(mut self, cls: impl Into<String>) -> Cell {
         self.cls = Some(cls.into());
+        self
+    }
+
+    fn look(mut self, roles: Vec<String>, ctx: &Ctx) -> Cell {
+        self.look = Some(Look::of(roles, ctx));
         self
     }
 }
@@ -416,7 +478,7 @@ fn project_cell(project: Option<&str>, format: Option<&str>) -> Cell {
 fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
     let def = ctx.udas.get(&col.name);
     let Some(raw) = row.extra.get(&col.name).filter(|v| !v.is_empty()) else {
-        return filled_cell(row, col, def, rules);
+        return filled_cell(row, col, def, ctx, rules);
     };
     if is_date(def, col) {
         return match raw.trim().parse::<f64>() {
@@ -436,7 +498,8 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
             choice: Some(choice_index(at)),
             label: (shown != *raw).then_some(shown),
             ..Cell::text(raw)
-        };
+        }
+        .look(pill(&col.name, raw, at), ctx);
     }
     // A string may hold Markdown; a multi-line value keeps its lines instead of running them together.
     let cell = Cell {
@@ -446,7 +509,7 @@ fn uda_cell(row: &Row, col: &Col, ctx: &Ctx, rules: &Rules) -> Cell {
         ..Cell::text(raw)
     };
     if raw.contains('\n') {
-        cell.cls("multiline")
+        cell.cls("multiline").look(vec!["multiline".into()], ctx)
     } else {
         cell
     }
@@ -457,6 +520,16 @@ fn is_date(def: Option<&Uda>, col: &Col) -> bool {
     def.is_some_and(|d| d.kind == "date") || col.kind == "date"
 }
 
+/// A pill's roles: its UDA, its value as the taskrc names it (`none` for no value), and its place among the values.
+fn pill(name: &str, value: &str, at: Option<usize>) -> Vec<String> {
+    let value = if value.is_empty() { "none" } else { value };
+    vec![
+        format!("uda.{name}"),
+        format!("uda.{name}.{value}"),
+        at.map_or_else(|| "choice.other".to_owned(), |i| format!("choice.{i}")),
+    ]
+}
+
 /// A pill's `choice`: where its value is among the UDA's values, -1 (grey) when it is none of them.
 fn choice_index(at: Option<usize>) -> i64 {
     at.and_then(|i| i64::try_from(i).ok()).unwrap_or(-1)
@@ -465,7 +538,7 @@ fn choice_index(at: Option<usize>) -> i64 {
 /// A UDA with no value, as the user's transformations fill it in (a rule matching `^$`, under a condition), or empty.
 /// Filled, one with choices is a pill coloured as the choice that reads the same once transformed (grey for none), and
 /// a string is read as Markdown.
-fn filled_cell(row: &Row, col: &Col, def: Option<&Uda>, rules: &Rules) -> Cell {
+fn filled_cell(row: &Row, col: &Col, def: Option<&Uda>, ctx: &Ctx, rules: &Rules) -> Cell {
     let task = Some(row.uuid.as_str());
     if !rules.applies(&col.name, task) || is_date(def, col) {
         return Cell::text("");
@@ -480,11 +553,13 @@ fn filled_cell(row: &Row, col: &Col, def: Option<&Uda>, rules: &Rules) -> Cell {
             .values
             .iter()
             .position(|v| !v.is_empty() && rules.words(&col.name, task, v) == words);
+        let value = at.and_then(|i| d.values.get(i)).map_or("", String::as_str);
         return Cell {
             choice: Some(choice_index(at)),
             label: Some(words),
-            ..Cell::text(at.and_then(|i| d.values.get(i)).map_or("", String::as_str))
-        };
+            ..Cell::text(value)
+        }
+        .look(pill(&col.name, value, at), ctx);
     }
     Cell {
         blocks: def
@@ -529,7 +604,7 @@ fn cell(col: &Col, row: &Row, ctx: &Ctx, rules: &Rules) -> Cell {
         ("id", _) => {
             let cell = match row.id {
                 Some(id) => Cell::text(id.to_string()),
-                None if ctx.id_fallback => Cell::text(short(&row.uuid)).cls("dim"),
+                None if ctx.id_fallback => Cell::text(short(&row.uuid)).cls("dim").look(vec!["dim".into()], ctx),
                 None => Cell::text("-"),
             };
             Cell {
@@ -559,6 +634,7 @@ fn cell(col: &Col, row: &Row, ctx: &Ctx, rules: &Rules) -> Cell {
                 cell
             } else {
                 cell.cls(format!("pri-{}", p.to_lowercase()))
+                    .look(vec!["uda.priority".into(), format!("uda.priority.{p}")], ctx)
             }
         }
         ("tags", Some("count")) => Cell::text(if row.tags.is_empty() {
@@ -588,7 +664,11 @@ fn cell(col: &Col, row: &Row, ctx: &Ctx, rules: &Rules) -> Cell {
         } else {
             format!("{:.2}", row.urgency)
         })
-        .cls(format!("urg-{}", urgency_level(row.urgency))),
+        .cls(format!("urg-{}", urgency_level(row.urgency)))
+        .look(
+            vec!["urgency".into(), format!("urgency.{}", urgency_level(row.urgency))],
+            ctx,
+        ),
         ("recur", Some("indicator")) => flag(row.recur.is_some(), &ctx.recur_indicator, "R"),
         ("recur", _) => Cell::text(row.recur.clone().unwrap_or_default()),
         ("iter", _) => Cell::text(row.iter.clone().unwrap_or_default()),
@@ -631,12 +711,59 @@ pub fn format(cols: &[Col], rows: &[Row], ctx: &Ctx) -> Table {
     let rules = Rules::new(&ctx.transformations);
     let cells: Vec<Vec<Cell>> = rows
         .iter()
-        .map(|r| cols.iter().map(|c| cell(c, r, ctx, &rules)).collect())
+        .map(|r| cols.iter().map(|c| finished(c, r, ctx, &rules)).collect())
         .collect();
-    let empty = (0..cols.len())
-        .map(|j| cells.iter().all(|r| r[j].text.is_empty() && r[j].notes.is_none()))
-        .collect();
+    let empty = (0..cols.len()).map(|j| cells.iter().all(|r| r[j].empty)).collect();
     Table { cells, empty }
+}
+
+/// Which columns show nothing in any row, for `print.empty.columns` (off, Taskwarrior's default, leaves them out):
+/// what [`format`]'s `empty` says, for a table whose rows a front end formats a few at a time. A column's cells are
+/// made until one shows something, which is usually the first: only a column empty all the way down is made whole,
+/// and its cells are the cheap ones.
+pub fn empty_columns(cols: &[Col], rows: &[Row], ctx: &Ctx) -> Vec<bool> {
+    let rules = Rules::new(&ctx.transformations);
+    cols.iter()
+        .map(|c| rows.iter().all(|r| finished(c, r, ctx, &rules).empty))
+        .collect()
+}
+
+/// A cell, with what every cell carries: whether it is empty, and the value it stands for.
+fn finished(col: &Col, row: &Row, ctx: &Ctx, rules: &Rules) -> Cell {
+    let mut c = cell(col, row, ctx, rules);
+    c.empty = c.text.is_empty() && c.label.is_none() && c.notes.is_none();
+    c.value = value_of(col, row).filter(|v| !v.is_empty() && *v != c.text);
+    c
+}
+
+/// The value a column stands for, as stored: what [`Cell::value`] holds where it differs from what is shown.
+fn value_of(col: &Col, row: &Row) -> Option<String> {
+    let seconds = |t: Option<i64>| t.map(|t| t.to_string());
+    match col.name.as_str() {
+        "entry" => seconds(row.entry),
+        "modified" => seconds(row.modified),
+        "start" => seconds(row.start),
+        "end" => seconds(row.end),
+        "due" => seconds(row.due),
+        "wait" => seconds(row.wait),
+        "scheduled" => seconds(row.scheduled),
+        "until" => seconds(row.until),
+        "id" => row.id.map(|i| i.to_string()),
+        "uuid" => Some(row.uuid.clone()),
+        "status" => Some(row.status.clone()),
+        "description" => Some(row.description.clone()),
+        "project" => row.project.clone(),
+        "priority" => row.priority.clone(),
+        "tags" => Some(row.tags.join(" ")),
+        "depends" => Some(row.depends.join(",")),
+        "urgency" => Some(row.urgency.to_string()),
+        "recur" => row.recur.clone(),
+        "parent" => row.parent.clone(),
+        "iter" => row.iter.clone(),
+        "iter_type" => row.iter_type.clone(),
+        "iter_count" => row.iter_count.clone(),
+        name => row.extra.get(name).cloned(),
+    }
 }
 
 #[cfg(test)]
@@ -813,7 +940,97 @@ mod tests {
         assert_eq!(text("project.indented", row.clone()), "    Sink");
         assert_eq!(text("project.parent", row), "Home.Kitchen");
         assert_eq!(text("project.parent", json!({ "project": "Home" })), "Home");
-        assert_eq!(one("project", json!({ "project": null }), json!({})), Cell::text(""));
+        assert_eq!(
+            one("project", json!({ "project": null }), json!({})),
+            Cell {
+                empty: true,
+                ..Cell::text("")
+            }
+        );
+    }
+
+    #[test]
+    fn a_cell_says_its_value_where_it_shows_another() {
+        let row = json!({ "uuid": "0000000a-0000-4000-8000-000000000000", "due": NOW + DAY, "urgency": 4.567,
+            "extra": { "size": "M", "note": "hi" } });
+        let ctx = json!({ "now": NOW, "udas": { "size": { "type": "string", "values": ["S", "M"] } } });
+        assert_eq!(
+            one("due.relative", row.clone(), ctx.clone()).value,
+            Some((NOW + DAY).to_string())
+        );
+        assert_eq!(
+            one("uuid.short", row.clone(), ctx.clone()).value.as_deref(),
+            Some("0000000a-0000-4000-8000-000000000000")
+        );
+        assert_eq!(one("urgency", row.clone(), ctx.clone()).value.as_deref(), Some("4.567"));
+        // Shown as stored: no value of its own.
+        assert_eq!(one("note", row.clone(), ctx.clone()).value, None);
+        assert_eq!(one("size", row, ctx).value, None);
+    }
+
+    #[test]
+    fn a_cell_names_its_roles_and_takes_the_taskrcs_style() {
+        let ctx = json!({ "now": NOW, "udas": { "size": { "type": "string", "values": ["S", "M"] } },
+            "colors": { "uda.size.M": { "fg": 3 }, "uda.priority.H": { "bold": true, "fg": 1 } } });
+        let look = |col: &str, row: serde_json::Value| one(col, row, ctx.clone()).look.unwrap();
+        let m = look("size", json!({ "extra": { "size": "M" } }));
+        assert_eq!(m.roles, ["uda.size", "uda.size.M", "choice.1"]);
+        assert_eq!(m.style.and_then(|s| s.fg), Some(3));
+        let other = look("size", json!({ "extra": { "size": "XL" } }));
+        assert_eq!(other.roles, ["uda.size", "uda.size.XL", "choice.other"]);
+        assert_eq!(other.style, None);
+        let h = look("priority", json!({ "priority": "H" }));
+        assert_eq!(h.roles, ["uda.priority", "uda.priority.H"]);
+        assert!(h.style.is_some_and(|s| s.bold));
+        assert_eq!(
+            look("urgency", json!({ "urgency": 16.0 })).roles,
+            ["urgency", "urgency.crit"]
+        );
+        assert_eq!(
+            one("description", json!({ "description": "d" }), ctx.clone()).look,
+            None
+        );
+        // Every role named is one of ROLES.
+        let known = |r: &str| {
+            ROLES.iter().any(|p| {
+                let (head, tail) = p.split_once('<').map_or((*p, ""), |(h, t)| (h, t));
+                if tail.is_empty() {
+                    r == head
+                } else {
+                    r.starts_with(head)
+                }
+            })
+        };
+        for r in m.roles.iter().chain(&other.roles).chain(&h.roles) {
+            assert!(known(r), "{r}");
+        }
+    }
+
+    #[test]
+    fn the_empty_columns_are_the_tables() {
+        let cols: Vec<Col> = ["description", "project", "size"]
+            .iter()
+            .map(|n| Col {
+                name: (*n).into(),
+                format: None,
+                kind: String::new(),
+            })
+            .collect();
+        let rows: Vec<Row> = [
+            json!({ "description": "a" }),
+            json!({ "description": "b", "extra": { "size": "" } }),
+        ]
+        .into_iter()
+        .map(|r| serde_json::from_value(r).unwrap())
+        .collect();
+        let plain: Ctx = serde_json::from_value(json!({ "now": NOW })).unwrap();
+        assert_eq!(empty_columns(&cols, &rows, &plain), [false, true, true]);
+        assert_eq!(empty_columns(&cols, &rows, &plain), format(&cols, &rows, &plain).empty);
+        // A rule that fills an empty value makes the column show something.
+        let filling: Ctx = serde_json::from_value(json!({ "now": NOW,
+            "transformations": [{ "match": "^$", "replace": "Todo", "fields": ["size"] }] }))
+        .unwrap();
+        assert_eq!(empty_columns(&cols, &rows, &filling), [false, true, false]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ import type { Transformation } from './appsettings';
 import type { DateFmt } from './dateformat';
 import type { Markers } from './journal';
 import type { MdNode } from './markdown';
-import type { Column, Row, UdaDef } from './types';
+import type { Column, Resolved, Row, UdaDef } from './types';
 import { isOpen } from './iterative';
 
 export interface Cell {
@@ -28,6 +28,12 @@ export interface Cell {
   choice?: number;
   /** A choice's words as the user's transformations have them, when a rule changed them: what its pill says. */
   label?: string;
+  /** The value stored, where it is not what `text` shows (a date's seconds, a choice's value under its words). */
+  value?: string;
+  /** The cell shows nothing. */
+  empty?: boolean;
+  /** How it is styled (spec 0042): the taskrc's `style` where there is one, else this app's default for its roles. */
+  look?: { roles: string[]; style?: Resolved };
 }
 
 export type UrgencyLevel = 'low' | 'mid' | 'high' | 'crit';
