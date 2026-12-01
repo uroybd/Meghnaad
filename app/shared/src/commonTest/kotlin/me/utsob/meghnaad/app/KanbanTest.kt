@@ -25,7 +25,7 @@ class KanbanTest {
     fun definesTheUdaWhenItIsMissing() {
         assertEquals(Part.Missing, udaStatus(null, u).part)
         assertEquals(
-            listOf("uda.progressState.type" to "string", "uda.progressState.label" to "Progress", "uda.progressState.values" to "inprogress,review"),
+            listOf("uda.progressState.type" to "string", "uda.progressState.label" to "Progress", "uda.progressState.values" to "in_progress,review"),
             kanbanSetupLines(config(), u),
         )
         assertEquals("uda.stage.type" to "string", kanbanSetupLines(config(), "stage")[0])
@@ -33,7 +33,7 @@ class KanbanTest {
 
     @Test
     fun leavesAloneAUdaThatAlreadyFits() {
-        for (values in listOf(emptyList(), listOf("inprogress", "review"), listOf("blocked", "inprogress", "review"))) {
+        for (values in listOf(emptyList(), listOf("in_progress", "review"), listOf("blocked", "in_progress", "review"))) {
             val c = config(UdaDef(PROGRESS_UDA, "string", "P", values))
             assertEquals(Part.Ok, udaStatus(c, u).part)
             assertEquals(emptyList(), kanbanSetupLines(c, u))
@@ -44,9 +44,36 @@ class KanbanTest {
     fun addsOurValuesToTheOnesThereAndFixesTheType() {
         val c = config(UdaDef(PROGRESS_UDA, "string", "Stage", listOf("blocked")))
         assertEquals(Part.Different, udaStatus(c, u).part)
-        assertEquals(listOf("uda.progressState.values" to "blocked,inprogress,review"), kanbanSetupLines(c, u))
+        assertEquals(listOf("uda.progressState.values" to "blocked,in_progress,review"), kanbanSetupLines(c, u))
         val d = config(UdaDef(PROGRESS_UDA, "numeric", "Stage"))
-        assertEquals(listOf("uda.progressState.type" to "string", "uda.progressState.values" to "inprogress,review"), kanbanSetupLines(d, u))
+        assertEquals(listOf("uda.progressState.type" to "string", "uda.progressState.values" to "in_progress,review"), kanbanSetupLines(d, u))
+    }
+
+    @Test
+    fun needsTheValuesTheColumnsUseAndAddsOnlyTheMissingOnes() {
+        val commands = listOf(TaskCommand("inprogress", "modify status:pending $u:in_progress"), TaskCommand("other", "modify stage:x"))
+        val s = KanbanSettings(
+            enabled = true,
+            columns = listOf(
+                KanbanColumn("To do", "+PENDING $u:", "modify status:pending $u:"),
+                KanbanColumn("In progress", "+PENDING $u:in_progress", "inprogress"),
+                KanbanColumn("Review", "+PENDING $u.is:review", "modify $u:review && annotate moved"),
+                KanbanColumn("Done", "status:completed", "done"),
+            ),
+            kanbans = listOf(
+                KanbanEntry("a", "A"),
+                KanbanEntry("b", "B", columns = listOf(KanbanColumn("Product", "$u:product_review", "modify $u:product_review"))),
+            ),
+        )
+        val wanted = usedValues(s, u, commands)
+        assertEquals(listOf("in_progress", "review", "product_review"), wanted)
+        assertEquals(emptyList(), usedValues(s, "stage", commands))
+        val all = config(UdaDef(PROGRESS_UDA, "string", "P", listOf("in_progress", "review", "product_review")))
+        assertEquals(Part.Ok, udaStatus(all, u, wanted).part)
+        assertEquals(emptyList(), kanbanSetupLines(all, u, wanted))
+        val some = config(UdaDef(PROGRESS_UDA, "string", "P", listOf("in_progress", "review")))
+        assertEquals(Part.Different, udaStatus(some, u, wanted).part)
+        assertEquals(listOf("uda.progressState.values" to "in_progress,review,product_review"), kanbanSetupLines(some, u, wanted))
     }
 
     @Test
@@ -68,7 +95,7 @@ class KanbanTest {
         assertEquals("done", cols[3].move)
         assertEquals("modify status:pending progressState:review", cols[2].move)
         assertEquals("modify status:pending progressState:review reviewed:", automaticColumns(true)[2].move)
-        assertEquals("+PENDING stage:inprogress", automaticColumns(false, "stage")[1].filter)
+        assertEquals("+PENDING stage:in_progress", automaticColumns(false, "stage")[1].filter)
         assertTrue(hasReview(config(UdaDef("reviewed", "date"))))
         assertFalse(hasReview(config()))
     }
@@ -79,7 +106,7 @@ class KanbanTest {
         assertEquals(
             listOf(
                 TaskCommand("pending", "modify status:pending progressState:", "circle-dashed", "To do"),
-                TaskCommand("inprogress", "modify status:pending progressState:inprogress", "loader-circle", "In progress"),
+                TaskCommand("inprogress", "modify status:pending progressState:in_progress", "loader-circle", "In progress"),
                 TaskCommand("inreview", "modify status:pending progressState:review reviewed:", "eye", "Review"),
             ),
             moves,
@@ -300,27 +327,27 @@ class KanbanTest {
         val clears = boardClears(cols, moves, udas)
         assertEquals(listOf("progressState:"), clears)
         assertEquals(
-            listOf("modify progressState:", "modify progressState:inprogress", "modify progressState:review", "done progressState:"),
+            listOf("modify progressState:", "modify progressState:in_progress", "modify progressState:review", "done progressState:"),
             cols.map { iterativeMove(it.move, clears, moves, udas) },
         )
         assertEquals(null, iterativeMove("modify +x", clears, moves, udas))
         val uuid = "0b1c2d3e-0000-4000-8000-000000000000"
         assertEquals(
-            listOf(CommandStep(listOf(ONLY_THIS_TASK, uuid, "modify", "progressState:inprogress"), null)),
+            listOf(CommandStep(listOf(ONLY_THIS_TASK, uuid, "modify", "progressState:in_progress"), null)),
             forIterative(moveSteps("inprogress", uuid, moves), clears, udas),
         )
     }
 
     @Test
     fun aTaskCommandLeavesItsStatusOutOnAnIterativeTask() {
-        val c = TaskCommand("doing", "modify status:pending progressState:inprogress ; annotate started")
+        val c = TaskCommand("doing", "modify status:pending progressState:in_progress ; annotate started")
         val udas = listOf("progressState")
         assertEquals(
-            listOf(listOf("u1", "modify", "progressState:inprogress"), listOf("u1", "annotate", "started")),
+            listOf(listOf("u1", "modify", "progressState:in_progress"), listOf("u1", "annotate", "started")),
             commandStepsOn(c, listOf("u1"), true, udas).map { it.words },
         )
         assertEquals(
-            listOf(listOf("u1", "modify", "status:pending", "progressState:inprogress"), listOf("u1", "annotate", "started")),
+            listOf(listOf("u1", "modify", "status:pending", "progressState:in_progress"), listOf("u1", "annotate", "started")),
             commandStepsOn(c, listOf("u1"), false, udas).map { it.words },
         )
         assertEquals(emptyList(), commandStepsOn(TaskCommand("reopen", "modify status:pending"), listOf("u1"), true, udas))
@@ -328,9 +355,9 @@ class KanbanTest {
 
     @Test
     fun aMenuShowsTheLineATaskCommandRunsOnAnIterativeTask() {
-        val c = TaskCommand("doing", "modify status:pending progressState:inprogress ; annotate started")
+        val c = TaskCommand("doing", "modify status:pending progressState:in_progress ; annotate started")
         val udas = listOf("progressState")
-        assertEquals("modify progressState:inprogress ; annotate started", commandShown(c, true, emptyList(), udas))
+        assertEquals("modify progressState:in_progress ; annotate started", commandShown(c, true, emptyList(), udas))
         assertEquals(c.command, commandShown(c, false, emptyList(), udas))
         assertEquals("annotate hi", commandShown(TaskCommand("note", "annotate hi"), true, emptyList(), udas))
         assertEquals("", commandShown(TaskCommand("reopen", "modify status:pending"), true, emptyList(), udas))

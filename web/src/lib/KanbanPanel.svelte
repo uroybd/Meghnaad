@@ -22,6 +22,8 @@
     KANBAN_REPORT,
     udaNameProblem,
     udaStatus,
+    usedValues,
+    PROGRESS_VALUES,
     type KanbanColumn,
     type KanbanEntry,
     type KanbanSettings,
@@ -63,8 +65,10 @@
   });
 
   const udaProblem = $derived(udaNameProblem(draft.uda));
-  const status = $derived(udaStatus(store.config, draft.uda));
-  const lines = $derived(udaProblem ? [] : setupLines(store.config, draft.uda));
+  // The values the UDA needs: the automatic setup's while it is still to come, else the ones the saved columns use.
+  const wanted = $derived(saved.enabled ? usedValues(saved, draft.uda, store.taskCommands) : PROGRESS_VALUES);
+  const status = $derived(udaStatus(store.config, draft.uda, wanted));
+  const lines = $derived(udaProblem ? [] : setupLines(store.config, draft.uda, wanted));
   // The automatic setup can add a `kanban` report to the taskrc, so the kanbans need no filter of their own.
   let withReport = $state(true);
   const hasReport = $derived(!!store.config?.config.reports?.[KANBAN_REPORT]);
@@ -132,7 +136,7 @@
     }
     busy = false;
     if (!automatic) {
-      await save({ ...draft, enabled: true, setup: 'manual', report: store.reports[0]?.name ?? 'next' });
+      await save({ ...draft, enabled: true, setup: 'manual', report: store.defaultReport });
       return;
     }
     // Each column moves with a task command (pending, inprogress, review), added here unless one of that name stands

@@ -89,7 +89,7 @@ fn the_automatic_setup_then_a_card_moved_through_the_columns() {
     enter(&mut app);
     assert!(app.kanban.enabled, "{}", app.status);
     assert_eq!(task.get("uda.progressState.type").unwrap(), "string");
-    assert_eq!(task.get("uda.progressState.values").unwrap(), "inprogress,review");
+    assert_eq!(task.get("uda.progressState.values").unwrap(), "in_progress,review");
     let saved = std::fs::read_to_string(dir.join("config/settings.json")).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(saved["kanban"]["uda"], "progressState");
@@ -121,7 +121,7 @@ fn the_automatic_setup_then_a_card_moved_through_the_columns() {
     assert!(matches!(app.mode, Mode::Normal), "{:?}", app.mode);
     assert_eq!(columns(&app)[..2], [vec!["beta"], vec!["alpha"]], "{}", app.status);
     assert_eq!((app.kanban_col, app.kanban_card), (1, 0), "the card is followed");
-    assert_eq!(task.read(&["_get", "1.progressState"]).unwrap().trim(), "inprogress");
+    assert_eq!(task.read(&["_get", "1.progressState"]).unwrap().trim(), "in_progress");
     press(&mut app, 'L');
     press(&mut app, 'L');
     assert_eq!(columns(&app)[3], ["alpha"], "{}", app.status);

@@ -583,9 +583,18 @@ impl App {
         done
     }
 
+    /// The values the kanban's UDA needs: the automatic setup's while it is still to come, else the ones its columns use.
+    pub fn kanban_wanted(&self) -> Vec<String> {
+        if self.kanban.enabled {
+            kanban::used_values(&self.kanban, &self.kanban.uda, &self.settings.task_commands)
+        } else {
+            kanban::PROGRESS_VALUES.map(str::to_owned).to_vec()
+        }
+    }
+
     /// The lines the automatic setup writes: the UDA's, and the `kanban` report's when it adds one.
     pub fn kanban_lines(&self) -> Vec<(String, String)> {
-        let mut lines = kanban::setup_lines(&self.cfg, &self.kanban.uda);
+        let mut lines = kanban::setup_lines(&self.cfg, &self.kanban.uda, &self.kanban_wanted());
         if self.kanban_with_report && !self.kanban.enabled {
             lines.extend(kanban::report_lines(&self.cfg));
         }
@@ -650,6 +659,7 @@ impl App {
             ("settings.kanban.edit", Some(R::Manual)) => {
                 next.enabled = true;
                 next.setup = Some("manual".into());
+                next.report = crate::model::default_report(&self.cfg);
                 self.act_on_kanban(&next, None, "Kanban is on. Its columns are yours to write.");
             }
             ("settings.kanban.edit", Some(R::Uda)) => {
@@ -736,7 +746,7 @@ impl App {
                 }
             }
             ("settings.kanban.write", _) => {
-                if kanban::setup_lines(&self.cfg, &self.kanban.uda).is_empty() {
+                if kanban::setup_lines(&self.cfg, &self.kanban.uda, &self.kanban_wanted()).is_empty() {
                     self.status = format!("The {} UDA is already as the kanban needs it.", self.kanban.uda);
                 } else if self.write_kanban_uda() {
                     self.status = format!("Wrote the {} UDA to your taskrc.", self.kanban.uda);

@@ -68,7 +68,7 @@ impl Default for Settings {
             enabled: false,
             setup: None,
             uda: PROGRESS_UDA.into(),
-            report: "next".into(),
+            report: crate::model::TASKWARRIOR_DEFAULT_COMMAND.into(),
             filter: String::new(),
             completed_since: String::new(),
             columns: Vec::new(),
@@ -100,7 +100,8 @@ impl Settings {
 }
 
 pub const PROGRESS_UDA: &str = "progressState";
-pub const PROGRESS_VALUES: [&str; 2] = ["inprogress", "review"];
+/// The values the automatic setup gives the UDA when it defines it, the ones its columns use.
+pub const PROGRESS_VALUES: [&str; 2] = ["in_progress", "review"];
 pub const AUTO_REPORT: &str = "all";
 /// Leaves out deleted and waiting tasks and recurring templates, which `all` (no filter of its own) shows.
 pub const AUTO_FILTER: &str = "( +PENDING or +COMPLETED )";
@@ -165,13 +166,41 @@ impl Part {
     }
 }
 
-pub fn uda_status(cfg: &Config, name: &str) -> Part {
+/// The values the UDA `name` takes in the kanbans' columns: in each column's filter and in what its move runs (task
+/// commands written out), as `name:value`, `name.is:value` or `name.equals:value`, each once, in the order they come
+/// (kanban.ts `usedValues`).
+pub fn used_values(s: &Settings, name: &str, commands: &[TaskCommand]) -> Vec<String> {
+    let columns = s
+        .columns
+        .iter()
+        .chain(s.kanbans.iter().flat_map(|k| k.columns.iter().flatten()));
+    let prefixes = [format!("{name}:"), format!("{name}.is:"), format!("{name}.equals:")];
+    let mut out: Vec<String> = Vec::new();
+    for c in columns {
+        let moves = plan_chain(&c.on_move, commands).map_or_else(
+            |_| vec![c.on_move.clone()],
+            |st| st.into_iter().map(|x| x.line).collect(),
+        );
+        for line in std::iter::once(&c.filter).chain(&moves) {
+            for w in split_words(line) {
+                let value = prefixes.iter().find_map(|p| w.strip_prefix(p.as_str()));
+                if let Some(v) = value.filter(|v| !v.is_empty() && !out.iter().any(|o| o == v)) {
+                    out.push(v.to_owned());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether the UDA `name` is as the kanban needs it: a string whose values (none allows any) include each of `wanted`,
+/// the values the columns use ([`used_values`]), or [`PROGRESS_VALUES`] when the automatic setup is about to make them.
+pub fn uda_status<S: AsRef<str>>(cfg: &Config, name: &str, wanted: &[S]) -> Part {
     let Some(uda) = cfg.udas.get(name) else {
         return Part::Missing;
     };
-    // No values allows any; values that leave one of ours out refuse it.
     let fits = uda.ty == UdaType::String
-        && (uda.values.is_empty() || PROGRESS_VALUES.iter().all(|v| uda.values.iter().any(|u| u == v)));
+        && (uda.values.is_empty() || wanted.iter().all(|v| uda.values.iter().any(|u| u == v.as_ref())));
     if fits {
         Part::Ok
     } else {
@@ -179,9 +208,10 @@ pub fn uda_status(cfg: &Config, name: &str) -> Part {
     }
 }
 
-/// The `config` lines (name, value) that define the UDA as the kanban needs it, leaving alone what is already so.
-pub fn setup_lines(cfg: &Config, name: &str) -> Vec<(String, String)> {
-    let part = uda_status(cfg, name);
+/// The `config` lines (name, value) that define the UDA as the kanban needs it, leaving alone what is already so: the
+/// values there are kept, and the ones of `wanted` they lack added after them.
+pub fn setup_lines<S: AsRef<str>>(cfg: &Config, name: &str, wanted: &[S]) -> Vec<(String, String)> {
+    let part = uda_status(cfg, name, wanted);
     if part == Part::Ok {
         return Vec::new();
     }
@@ -195,15 +225,15 @@ pub fn setup_lines(cfg: &Config, name: &str) -> Vec<(String, String)> {
     if uda.and_then(|u| u.label.as_deref()).is_none_or(str::is_empty) {
         lines.push((format!("uda.{name}.label"), "Progress".to_owned()));
     }
-    // Values already there are kept, ours added after them.
     let mut values: Vec<String> = have.iter().filter(|v| !v.is_empty()).cloned().collect();
     values.extend(
-        PROGRESS_VALUES
+        wanted
             .iter()
-            .filter(|v| !have.iter().any(|h| h == *v))
-            .map(|v| (*v).to_owned()),
+            .map(AsRef::as_ref)
+            .filter(|v| !have.iter().any(|h| h == v))
+            .map(str::to_owned),
     );
-    if !have.is_empty() || !string || part == Part::Missing {
+    if !values.is_empty() && (!have.is_empty() || !string || part == Part::Missing) {
         lines.push((format!("uda.{name}.values"), values.join(",")));
     }
     lines
@@ -267,7 +297,7 @@ pub fn move_commands(review: bool, u: &str) -> Vec<TaskCommand> {
         ),
         command(
             "inprogress",
-            format!("modify status:pending {u}:inprogress"),
+            format!("modify status:pending {u}:in_progress"),
             "loader-circle",
             "In progress",
         ),
@@ -324,7 +354,7 @@ pub fn automatic_columns(review: bool, u: &str, moves: &[TaskCommand]) -> Vec<Co
     };
     vec![
         column("To do", &format!("+PENDING {u}:"), &mv(0)),
-        column("In progress", &format!("+PENDING {u}:inprogress"), &mv(1)),
+        column("In progress", &format!("+PENDING {u}:in_progress"), &mv(1)),
         column("Review", &format!("+PENDING {u}:review"), &mv(2)),
         column("Done", "status:completed", "done"),
     ]
@@ -900,7 +930,7 @@ pub fn line_of(steps: &[Statement]) -> String {
 }
 
 /// What `on_move` runs on an iterative card, task commands written out, when that is not what it runs on another:
-/// `modify progressState:inprogress` for `inprogress`. An empty line when it runs nothing on one.
+/// `modify progressState:in_progress` for `inprogress`. An empty line when it runs nothing on one.
 pub fn iterative_move(on_move: &str, clears: &[String], commands: &[TaskCommand], cfg: &Config) -> Option<String> {
     let steps = plan_chain(on_move, commands).ok()?;
     let changed = for_iterative(steps.clone(), clears, cfg);
@@ -983,36 +1013,100 @@ mod tests {
     #[test]
     fn defines_the_uda_when_it_is_missing() {
         let c = cfg("");
-        assert_eq!(uda_status(&c, U), Part::Missing);
+        assert_eq!(uda_status(&c, U, &PROGRESS_VALUES), Part::Missing);
         assert_eq!(
-            setup_lines(&c, U),
+            setup_lines(&c, U, &PROGRESS_VALUES),
             [
                 ("uda.progressState.type".into(), "string".into()),
                 ("uda.progressState.label".into(), "Progress".into()),
-                ("uda.progressState.values".into(), "inprogress,review".into()),
+                ("uda.progressState.values".into(), "in_progress,review".into()),
             ]
         );
-        assert_eq!(setup_lines(&c, "stage")[0], ("uda.stage.type".into(), "string".into()));
+        assert_eq!(
+            setup_lines(&c, "stage", &PROGRESS_VALUES)[0],
+            ("uda.stage.type".into(), "string".into())
+        );
     }
 
     #[test]
     fn leaves_alone_a_uda_that_fits_and_adds_our_values_to_others() {
         for values in [
             "",
-            "uda.progressState.values=inprogress,review\n",
-            "uda.progressState.values=blocked,inprogress,review\n",
+            "uda.progressState.values=in_progress,review\n",
+            "uda.progressState.values=blocked,in_progress,review\n",
         ] {
             let c = cfg(&format!(
                 "uda.progressState.type=string\nuda.progressState.label=P\n{values}"
             ));
-            assert_eq!(uda_status(&c, U), Part::Ok, "{values}");
-            assert!(setup_lines(&c, U).is_empty());
+            assert_eq!(uda_status(&c, U, &PROGRESS_VALUES), Part::Ok, "{values}");
+            assert!(setup_lines(&c, U, &PROGRESS_VALUES).is_empty());
         }
         let c = cfg("uda.progressState.type=string\nuda.progressState.label=Stage\nuda.progressState.values=blocked\n");
-        assert_eq!(uda_status(&c, U), Part::Different);
+        assert_eq!(uda_status(&c, U, &PROGRESS_VALUES), Part::Different);
         assert_eq!(
-            setup_lines(&c, U),
-            [("uda.progressState.values".into(), "blocked,inprogress,review".into())]
+            setup_lines(&c, U, &PROGRESS_VALUES),
+            [("uda.progressState.values".into(), "blocked,in_progress,review".into())]
+        );
+    }
+
+    #[test]
+    fn needs_the_values_the_columns_use_and_adds_only_the_missing_ones() {
+        let cmd = |name: &str, command: &str| TaskCommand {
+            name: name.into(),
+            command: command.into(),
+            icon: None,
+            label: None,
+        };
+        let commands = [
+            cmd("inprogress", "modify status:pending progressState:in_progress"),
+            cmd("other", "modify stage:x"),
+        ];
+        let s = Settings {
+            enabled: true,
+            columns: vec![
+                column(
+                    "To do",
+                    "+PENDING progressState:",
+                    "modify status:pending progressState:",
+                ),
+                column("In progress", "+PENDING progressState:in_progress", "inprogress"),
+                column(
+                    "Review",
+                    "+PENDING progressState.is:review",
+                    "modify progressState:review && annotate moved",
+                ),
+                column("Done", "status:completed", "done"),
+            ],
+            kanbans: vec![Entry {
+                id: "b".into(),
+                name: "B".into(),
+                report: None,
+                filter: None,
+                completed_since: None,
+                columns: Some(vec![column(
+                    "Product",
+                    "progressState:product_review",
+                    "modify progressState:product_review",
+                )]),
+            }],
+            ..Settings::default()
+        };
+        let wanted = used_values(&s, U, &commands);
+        assert_eq!(wanted, ["in_progress", "review", "product_review"]);
+        assert!(used_values(&s, "stage", &commands).is_empty());
+        let all = cfg("uda.progressState.type=string\nuda.progressState.label=P\nuda.progressState.values=in_progress,review,product_review\n");
+        assert_eq!(uda_status(&all, U, &wanted), Part::Ok);
+        assert!(setup_lines(&all, U, &wanted).is_empty());
+        let some = cfg(
+            "uda.progressState.type=string\nuda.progressState.label=P\nuda.progressState.values=in_progress,review\n",
+        );
+        assert_eq!(uda_status(&some, U, &wanted), Part::Different);
+        assert_eq!(
+            setup_lines(&some, U, &wanted),
+            [(
+                "uda.progressState.values".into(),
+                "in_progress,review,product_review".into()
+            )]
         );
     }
 
@@ -1041,7 +1135,7 @@ mod tests {
         );
         assert_eq!(
             automatic_columns(false, "stage", &[])[1].filter,
-            "+PENDING stage:inprogress"
+            "+PENDING stage:in_progress"
         );
         assert!(has_review(&cfg("uda.reviewed.type=date\n")));
         assert!(!has_review(&cfg("")));
@@ -1322,7 +1416,7 @@ mod tests {
         assert_eq!(clears, ["progressState:"]);
         let shown = |c: &Column| iterative_move(&c.on_move, &clears, &moves, &cfg);
         assert_eq!(shown(&cols[0]).as_deref(), Some("modify progressState:"));
-        assert_eq!(shown(&cols[1]).as_deref(), Some("modify progressState:inprogress"));
+        assert_eq!(shown(&cols[1]).as_deref(), Some("modify progressState:in_progress"));
         assert_eq!(shown(&cols[3]).as_deref(), Some("done progressState:"));
         // A move with no status is the same on an iterative task.
         assert_eq!(iterative_move("modify +x", &clears, &moves, &cfg), None);
@@ -1330,7 +1424,7 @@ mod tests {
         let steps = for_iterative(move_steps("inprogress", uuid, &moves).unwrap(), &clears, &cfg);
         assert_eq!(
             steps.iter().map(|s| s.line.as_str()).collect::<Vec<_>>(),
-            [format!("{ONLY_THIS_TASK} {uuid} modify progressState:inprogress")]
+            [format!("{ONLY_THIS_TASK} {uuid} modify progressState:in_progress")]
         );
         // A statement left with nothing goes, and the next one starts the chain.
         let steps = for_iterative(split_chain("modify status:pending && modify +x").unwrap(), &[], &cfg);

@@ -680,7 +680,7 @@ pub(crate) fn row_line(app: &App, row: KanbanRow) -> Line<'static> {
             spans.push(label("UDA"));
             spans.push(value(&s.uda));
             if kanban::uda_name_problem(&s.uda).is_none() {
-                let part = kanban::uda_status(&app.cfg, &s.uda);
+                let part = kanban::uda_status(&app.cfg, &s.uda, &app.kanban_wanted());
                 let said = Span::from(format!("  {}", part.label()));
                 spans.push(if part == Part::Ok { said.quiet() } else { said.bad() });
             }

@@ -53,7 +53,7 @@ data class KanbanSettings(
     val setup: String? = null,
     /** The UDA the automatic setup defines and its columns use. */
     val uda: String = PROGRESS_UDA,
-    val report: String = "next",
+    val report: String = TASKWARRIOR_DEFAULT_COMMAND,
     val filter: String = "",
     val completedSince: String = "",
     val columns: List<KanbanColumn> = emptyList(),
@@ -65,7 +65,8 @@ fun resolveKanban(s: KanbanSettings, k: KanbanEntry) = Kanban(
     k.id, k.name, k.report ?: s.report, k.filter ?: s.filter, k.completedSince ?: s.completedSince, k.columns ?: s.columns,
 )
 
-val PROGRESS_VALUES = listOf("inprogress", "review")
+/** The values the automatic setup gives the UDA when it defines it, the ones its columns use. */
+val PROGRESS_VALUES = listOf("in_progress", "review")
 const val AUTO_REPORT = "all"
 
 /** Leaves out deleted and waiting tasks and recurring templates, which `all` (no filter of its own) shows. */
@@ -88,23 +89,48 @@ fun udaNameProblem(name: String): String? = when {
 
 data class UdaStatus(val part: Part, val type: String?, val values: List<String>)
 
-fun udaStatus(config: ConfigResponse?, name: String): UdaStatus {
+/**
+ * The values the UDA [name] takes in the kanbans' columns: in each column's filter and in what its move runs (task
+ * commands written out), as `name:value`, `name.is:value` or `name.equals:value`, each once, in the order they come (kanban.ts).
+ */
+fun usedValues(s: KanbanSettings, name: String, commands: List<TaskCommand>): List<String> {
+    val columns = s.columns + s.kanbans.flatMap { it.columns.orEmpty() }
+    val prefixes = listOf("$name:", "$name.is:", "$name.equals:")
+    val out = mutableListOf<String>()
+    for (c in columns) {
+        val moves = runCatching { planChain(c.move, commands).map { it.line } }.getOrElse { listOf(c.move) }
+        for (w in (listOf(c.filter) + moves).flatMap { splitWords(it) }) {
+            val v = prefixes.firstOrNull { w.startsWith(it) }?.let { w.removePrefix(it) }
+            if (!v.isNullOrEmpty() && v !in out) out += v
+        }
+    }
+    return out
+}
+
+/**
+ * Whether the UDA [name] is as the kanban needs it: a string whose values (none allows any) include each of [wanted], the
+ * values the columns use ([usedValues]), or the automatic setup's when it is about to make them.
+ */
+fun udaStatus(config: ConfigResponse?, name: String, wanted: List<String> = PROGRESS_VALUES): UdaStatus {
     val uda = config?.config?.udas?.get(name) ?: return UdaStatus(Part.Missing, null, emptyList())
-    // No values allows any; values that leave one of ours out refuse it.
-    val fits = uda.type == "string" && (uda.values.isEmpty() || PROGRESS_VALUES.all { it in uda.values })
+    val fits = uda.type == "string" && (uda.values.isEmpty() || wanted.all { it in uda.values })
     return UdaStatus(if (fits) Part.Ok else Part.Different, uda.type, uda.values)
 }
 
-/** The `config` lines (name, value) that define the UDA as the kanban needs it, leaving alone what is already so. */
-fun kanbanSetupLines(config: ConfigResponse?, name: String): List<Pair<String, String>> {
-    val s = udaStatus(config, name)
+/**
+ * The `config` lines (name, value) that define the UDA as the kanban needs it, leaving alone what is already so: the
+ * values there are kept, and the ones of [wanted] they lack added after them.
+ */
+fun kanbanSetupLines(config: ConfigResponse?, name: String, wanted: List<String> = PROGRESS_VALUES): List<Pair<String, String>> {
+    val s = udaStatus(config, name, wanted)
     if (s.part == Part.Ok) return emptyList()
     val lines = mutableListOf<Pair<String, String>>()
     if (s.type != "string") lines += "uda.$name.type" to "string"
     if (config?.config?.udas?.get(name)?.label.isNullOrEmpty()) lines += "uda.$name.label" to "Progress"
-    // Values already there are kept, ours added after them.
-    val values = s.values.filter { it.isNotEmpty() } + PROGRESS_VALUES.filter { it !in s.values }
-    if (s.values.isNotEmpty() || s.type != "string" || s.part == Part.Missing) lines += "uda.$name.values" to values.joinToString(",")
+    val values = s.values.filter { it.isNotEmpty() } + wanted.filter { it !in s.values }
+    if (values.isNotEmpty() && (s.values.isNotEmpty() || s.type != "string" || s.part == Part.Missing)) {
+        lines += "uda.$name.values" to values.joinToString(",")
+    }
     return lines
 }
 
@@ -135,7 +161,7 @@ fun hasReview(config: ConfigResponse?): Boolean = config?.config?.udas?.get("rev
  */
 fun moveCommands(review: Boolean, u: String = PROGRESS_UDA): List<TaskCommand> = listOf(
     TaskCommand("pending", "modify status:pending $u:", "circle-dashed", "To do"),
-    TaskCommand("inprogress", "modify status:pending $u:inprogress", "loader-circle", "In progress"),
+    TaskCommand("inprogress", "modify status:pending $u:in_progress", "loader-circle", "In progress"),
     // Not `review`, which is tasksh's command (spec 0032).
     TaskCommand("inreview", "modify status:pending $u:review" + if (review) " reviewed:" else "", "eye", "Review"),
 )
@@ -159,7 +185,7 @@ fun automaticColumns(review: Boolean, u: String = PROGRESS_UDA, moves: List<Task
     fun move(m: TaskCommand) = if (moves.any { it.name == m.name }) m.name else m.command
     return listOf(
         KanbanColumn("To do", "+PENDING $u:", move(todo)),
-        KanbanColumn("In progress", "+PENDING $u:inprogress", move(progress)),
+        KanbanColumn("In progress", "+PENDING $u:in_progress", move(progress)),
         KanbanColumn("Review", "+PENDING $u:review", move(inReview)),
         KanbanColumn("Done", "status:completed", "done"),
     )
@@ -496,7 +522,7 @@ private fun lineOf(steps: List<CommandStep>): String =
 
 /**
  * What `move` runs on an iterative card, task commands written out, when that is another line than on any other card:
- * `modify progressState:inprogress` for `inprogress`; "" when it runs nothing on one. Null when it is the same.
+ * `modify progressState:in_progress` for `inprogress`; "" when it runs nothing on one. Null when it is the same.
  */
 fun iterativeMove(move: String, clears: List<String>, commands: List<TaskCommand>, udas: List<String>): String? {
     val steps = planChain(move, commands).map { CommandStep(splitWords(it.line), it.join) }

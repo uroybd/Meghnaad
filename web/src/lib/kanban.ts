@@ -14,6 +14,7 @@
 //                            { "id": "work", "name": "Work", "filter": "project:Work" } ] }
 
 import { commandProblem, type TaskCommand } from './appsettings';
+import { TASKWARRIOR_DEFAULT_COMMAND } from './reportList';
 import { freshId, SLUG } from './boards';
 import { callHelper } from '../engine/helpers';
 import { shellQuote, splitWords } from './cmdline';
@@ -74,7 +75,7 @@ export const emptyKanbanSettings = (): KanbanSettings => ({
   enabled: false,
   setup: null,
   uda: PROGRESS_UDA,
-  report: 'next',
+  report: TASKWARRIOR_DEFAULT_COMMAND,
   filter: '',
   completedSince: '',
   columns: [],
@@ -95,7 +96,8 @@ export function resolveKanban(s: KanbanDefaults, k: KanbanEntry): Kanban {
 
 // The automatic setup: the UDA, and Kanban's report, filter and columns using it.
 
-export const PROGRESS_VALUES = ['inprogress', 'review'];
+/** The values the automatic setup gives the UDA when it defines it, the ones its columns use. */
+export const PROGRESS_VALUES = ['in_progress', 'review'];
 export const AUTO_REPORT = 'all';
 /** Leaves out deleted and waiting tasks and recurring templates, which `all` (no filter of its own) shows. */
 export const AUTO_FILTER = '( +PENDING or +COMPLETED )';
@@ -125,24 +127,62 @@ export interface UdaStatus {
   values: string[];
 }
 
-export function udaStatus(config: ConfigResponse | null, name: string): UdaStatus {
+/**
+ * The values the UDA `name` takes in the kanbans' columns: in each column's filter and in what its move runs (task
+ * commands written out), as `name:value`, `name.is:value` or `name.equals:value`, each once, in the order they come.
+ */
+export function usedValues(
+  s: KanbanDefaults & { kanbans: KanbanEntry[] },
+  name: string,
+  commands: TaskCommand[],
+): string[] {
+  const columns = [...s.columns, ...s.kanbans.flatMap((k) => k.columns ?? [])];
+  const lines = columns.flatMap((c) => {
+    let moves: string[];
+    try {
+      moves = planChain(c.move, commands).map((st) => st.line);
+    } catch {
+      moves = [c.move];
+    }
+    return [c.filter, ...moves];
+  });
+  const prefixes = [`${name}:`, `${name}.is:`, `${name}.equals:`];
+  const out: string[] = [];
+  for (const w of lines.flatMap((l) => splitWords(l))) {
+    const p = prefixes.find((x) => w.startsWith(x));
+    const v = p && w.slice(p.length);
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * Whether the UDA `name` is as the kanban needs it: a string whose values (none allows any) include each of `wanted`,
+ * the values the columns use (`usedValues`), or the automatic setup's when it is about to make them.
+ */
+export function udaStatus(config: ConfigResponse | null, name: string, wanted: string[] = PROGRESS_VALUES): UdaStatus {
   const uda = config?.config.udas?.[name];
   if (!uda) return { part: 'missing', type: null, values: [] };
-  // No values allows any; values that leave one of ours out refuse it.
-  const fits = uda.type === 'string' && (!uda.values.length || PROGRESS_VALUES.every((v) => uda.values.includes(v)));
+  const fits = uda.type === 'string' && (!uda.values.length || wanted.every((v) => uda.values.includes(v)));
   return { part: fits ? 'ok' : 'different', type: uda.type, values: uda.values };
 }
 
-/** The `config` lines (name, value) that define the UDA as the kanban needs it, leaving alone what is already so. */
-export function setupLines(config: ConfigResponse | null, name: string): [string, string][] {
-  const s = udaStatus(config, name);
+/**
+ * The `config` lines (name, value) that define the UDA as the kanban needs it, leaving alone what is already so: the
+ * values there are kept, and the ones of `wanted` they lack added after them.
+ */
+export function setupLines(
+  config: ConfigResponse | null,
+  name: string,
+  wanted: string[] = PROGRESS_VALUES,
+): [string, string][] {
+  const s = udaStatus(config, name, wanted);
   if (s.part === 'ok') return [];
   const lines: [string, string][] = [];
   if (s.type !== 'string') lines.push([`uda.${name}.type`, 'string']);
   if (!config?.config.udas?.[name]?.label) lines.push([`uda.${name}.label`, 'Progress']);
-  // Values already there are kept, ours added after them.
-  const values = [...s.values.filter((v) => v !== ''), ...PROGRESS_VALUES.filter((v) => !s.values.includes(v))];
-  if (s.values.length || s.type !== 'string' || s.part === 'missing')
+  const values = [...s.values.filter((v) => v !== ''), ...wanted.filter((v) => !s.values.includes(v))];
+  if (values.length && (s.values.length || s.type !== 'string' || s.part === 'missing'))
     lines.push([`uda.${name}.values`, values.join(',')]);
   return lines;
 }
@@ -180,7 +220,7 @@ export function moveCommands(review: boolean, u = PROGRESS_UDA): TaskCommand[] {
     { name: 'pending', command: `modify status:pending ${u}:`, icon: 'circle-dashed', label: 'To do' },
     {
       name: 'inprogress',
-      command: `modify status:pending ${u}:inprogress`,
+      command: `modify status:pending ${u}:in_progress`,
       icon: 'loader-circle',
       label: 'In progress',
     },
@@ -221,7 +261,7 @@ export function automaticColumns(review: boolean, u = PROGRESS_UDA, moves: TaskC
   const move = (m: TaskCommand) => (moves.some((x) => x.name === m.name) ? m.name : m.command);
   return [
     { name: 'To do', filter: `+PENDING ${u}:`, move: move(todo) },
-    { name: 'In progress', filter: `+PENDING ${u}:inprogress`, move: move(progress) },
+    { name: 'In progress', filter: `+PENDING ${u}:in_progress`, move: move(progress) },
     { name: 'Review', filter: `+PENDING ${u}:review`, move: move(inReview) },
     { name: 'Done', filter: 'status:completed', move: 'done' },
   ];
@@ -535,7 +575,7 @@ export function forIterative<S extends { args: string[]; join: Joiner | null }>(
 
 /**
  * What `move` runs on an iterative card, task commands written out, when that is another line than on any other card:
- * `modify progressState:inprogress` for `inprogress`; `''` when it runs nothing on one. `null` when it is the same.
+ * `modify progressState:in_progress` for `inprogress`; `''` when it runs nothing on one. `null` when it is the same.
  */
 export function iterativeMove(move: string, clears: string[], commands: TaskCommand[], udas: string[]): string | null {
   const steps = planChain(move, commands).map((s) => ({ args: splitWords(s.line), join: s.join }));

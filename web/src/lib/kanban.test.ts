@@ -29,6 +29,7 @@ import {
   setupLines,
   udaNameProblem,
   udaStatus,
+  usedValues,
 } from './kanban';
 import type { ConfigResponse, Row, UdaDef } from './types';
 
@@ -55,13 +56,13 @@ describe('the automatic setup', () => {
     expect(setupLines(configWith({}), U)).toEqual([
       ['uda.progressState.type', 'string'],
       ['uda.progressState.label', 'Progress'],
-      ['uda.progressState.values', 'inprogress,review'],
+      ['uda.progressState.values', 'in_progress,review'],
     ]);
     expect(setupLines(configWith({}), 'stage')[0]).toEqual(['uda.stage.type', 'string']);
   });
 
   it('leaves alone a UDA that already fits, with any values or with ours among its own', () => {
-    for (const values of [[], ['inprogress', 'review'], ['blocked', 'inprogress', 'review']]) {
+    for (const values of [[], ['in_progress', 'review'], ['blocked', 'in_progress', 'review']]) {
       const c = configWith({ progressState: { label: 'P', values } });
       expect(udaStatus(c, U).part).toBe('ok');
       expect(setupLines(c, U)).toEqual([]);
@@ -71,12 +72,52 @@ describe('the automatic setup', () => {
   it('adds our values to the ones there, and fixes the type, keeping the label', () => {
     const c = configWith({ progressState: { label: 'Stage', values: ['blocked'] } });
     expect(udaStatus(c, U).part).toBe('different');
-    expect(setupLines(c, U)).toEqual([['uda.progressState.values', 'blocked,inprogress,review']]);
+    expect(setupLines(c, U)).toEqual([['uda.progressState.values', 'blocked,in_progress,review']]);
     const d = configWith({ progressState: { type: 'numeric', label: 'Stage' } });
     expect(setupLines(d, U)).toEqual([
       ['uda.progressState.type', 'string'],
-      ['uda.progressState.values', 'inprogress,review'],
+      ['uda.progressState.values', 'in_progress,review'],
     ]);
+  });
+
+  describe("the values the kanban's columns use", () => {
+    const col = (filter: string, move: string) => ({ name: filter, filter, move });
+    const commands = [
+      { name: 'inprogress', command: `modify status:pending ${U}:in_progress` },
+      { name: 'other', command: 'modify stage:x' },
+    ];
+    const settings = {
+      ...emptyKanbanSettings(),
+      columns: [
+        col(`+PENDING ${U}:`, `modify status:pending ${U}:`),
+        col(`+PENDING ${U}:in_progress`, 'inprogress'),
+        col(`+PENDING ${U}.is:review`, `modify ${U}:review && annotate moved`),
+        col('status:completed', 'done'),
+      ],
+      kanbans: [
+        { id: 'a', name: 'A' },
+        { id: 'b', name: 'B', columns: [col(`${U}:product_review`, `modify ${U}:product_review`)] },
+      ],
+    };
+
+    it('collects them from filters, moves and the task commands a move names', () => {
+      expect(usedValues(settings, U, commands)).toEqual(['in_progress', 'review', 'product_review']);
+      expect(usedValues(settings, 'stage', commands)).toEqual([]);
+    });
+
+    it('finds a UDA that has them all as it should be, whatever the automatic setup would use', () => {
+      const wanted = usedValues(settings, U, commands);
+      const c = configWith({ progressState: { label: 'P', values: ['in_progress', 'review', 'product_review'] } });
+      expect(udaStatus(c, U, wanted).part).toBe('ok');
+      expect(setupLines(c, U, wanted)).toEqual([]);
+    });
+
+    it('adds only the used values the UDA lacks', () => {
+      const wanted = usedValues(settings, U, commands);
+      const c = configWith({ progressState: { label: 'P', values: ['in_progress', 'review'] } });
+      expect(udaStatus(c, U, wanted).part).toBe('different');
+      expect(setupLines(c, U, wanted)).toEqual([['uda.progressState.values', 'in_progress,review,product_review']]);
+    });
   });
 
   it('takes a UDA name Taskwarrior would', () => {
@@ -93,8 +134,8 @@ describe('the automatic setup', () => {
       { name: 'To do', filter: '+PENDING progressState:', move: 'modify status:pending progressState:' },
       {
         name: 'In progress',
-        filter: '+PENDING progressState:inprogress',
-        move: 'modify status:pending progressState:inprogress',
+        filter: '+PENDING progressState:in_progress',
+        move: 'modify status:pending progressState:in_progress',
       },
       {
         name: 'Review',
@@ -104,7 +145,7 @@ describe('the automatic setup', () => {
       { name: 'Done', filter: 'status:completed', move: 'done' },
     ]);
     expect(automaticColumns(true)[2].move).toBe('modify status:pending progressState:review reviewed:');
-    expect(automaticColumns(false, 'stage')[1].filter).toBe('+PENDING stage:inprogress');
+    expect(automaticColumns(false, 'stage')[1].filter).toBe('+PENDING stage:in_progress');
     expect(hasReview(configWith({ reviewed: { type: 'date' } }))).toBe(true);
     expect(hasReview(configWith({}))).toBe(false);
   });
@@ -115,7 +156,7 @@ describe('the automatic setup', () => {
       { name: 'pending', command: 'modify status:pending progressState:', icon: 'circle-dashed', label: 'To do' },
       {
         name: 'inprogress',
-        command: 'modify status:pending progressState:inprogress',
+        command: 'modify status:pending progressState:in_progress',
         icon: 'loader-circle',
         label: 'In progress',
       },
@@ -427,7 +468,7 @@ describe('a move on an iterative card', () => {
   it('takes iterative tasks into the open columns', () => {
     expect(cols.map((c) => c.filter)).toEqual([
       '+PENDING progressState:',
-      '+PENDING progressState:inprogress',
+      '+PENDING progressState:in_progress',
       '+PENDING progressState:review',
       'status:completed',
     ]);
@@ -438,7 +479,7 @@ describe('a move on an iterative card', () => {
     expect(clears).toEqual(['progressState:']);
     expect(cols.map((c) => iterativeMove(c.move, clears, moves, udas))).toEqual([
       'modify progressState:',
-      'modify progressState:inprogress',
+      'modify progressState:in_progress',
       'modify progressState:review',
       'done progressState:',
     ]);
@@ -446,29 +487,29 @@ describe('a move on an iterative card', () => {
     expect(iterativeMove('modify status:pending', clears, moves, udas)).toBe('');
     const uuid = '0b1c2d3e-0000-4000-8000-000000000000';
     expect(forIterative(moveSteps('inprogress', uuid, moves), clears, udas)).toEqual([
-      { args: ['rc.recurrence.confirmation:no', uuid, 'modify', 'progressState:inprogress'], join: null },
+      { args: ['rc.recurrence.confirmation:no', uuid, 'modify', 'progressState:in_progress'], join: null },
     ]);
   });
 });
 
 describe('a task command on an iterative task', () => {
-  const c = { name: 'doing', command: 'modify status:pending progressState:inprogress ; annotate started' };
+  const c = { name: 'doing', command: 'modify status:pending progressState:in_progress ; annotate started' };
   const udas = ['progressState'];
 
   it('leaves the status out there, and runs as it is elsewhere', () => {
     expect(commandStepsOn(c, ['u1'], true, udas).map((s) => s.args)).toEqual([
-      ['u1', 'modify', 'progressState:inprogress'],
+      ['u1', 'modify', 'progressState:in_progress'],
       ['u1', 'annotate', 'started'],
     ]);
     expect(commandStepsOn(c, ['u1'], false, udas).map((s) => s.args)).toEqual([
-      ['u1', 'modify', 'status:pending', 'progressState:inprogress'],
+      ['u1', 'modify', 'status:pending', 'progressState:in_progress'],
       ['u1', 'annotate', 'started'],
     ]);
     expect(commandStepsOn({ name: 'reopen', command: 'modify status:pending' }, ['u1'], true, udas)).toEqual([]);
   });
 
   it('shows in a menu the line it runs there', () => {
-    expect(commandShown(c, true, [], udas)).toBe('modify progressState:inprogress ; annotate started');
+    expect(commandShown(c, true, [], udas)).toBe('modify progressState:in_progress ; annotate started');
     expect(commandShown(c, false, [], udas)).toBe(c.command);
     expect(commandShown({ name: 'note', command: 'annotate hi' }, true, [], udas)).toBe('annotate hi');
     expect(commandShown({ name: 'reopen', command: 'modify status:pending' }, true, [], udas)).toBe('');

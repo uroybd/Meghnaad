@@ -13,7 +13,7 @@ leave out tasks finished long ago.
 
 Kanban is off until you set it up in **Settings → Kanban**. There are two ways:
 
-- **Automatic** defines a string UDA (`progressState` unless you name another) with the values `inprogress` and
+- **Automatic** defines a string UDA (`progressState` unless you name another) with the values `in_progress` and
   `review`, using the same `config` lines the tasksh tab uses. It also offers, ticked to begin with, to add a report
   named `_kanban` to your taskrc and draw the kanbans on it (the `_` keeps it out of the report lists, as `task`'s own
   helper names are):
@@ -36,7 +36,7 @@ Kanban is off until you set it up in **Settings → Kanban**. There are two ways
   | Column | Filter | On move |
   | --- | --- | --- |
   | To do | `+PENDING progressState:` | `pending` |
-  | In progress | `+PENDING progressState:inprogress` | `inprogress` |
+  | In progress | `+PENDING progressState:in_progress` | `inprogress` |
   | Review | `+PENDING progressState:review` | `inreview` |
   | Done | `status:completed` | `done` |
 
@@ -47,7 +47,7 @@ Kanban is off until you set it up in **Settings → Kanban**. There are two ways
   | Command | Label | Stands for | Icon |
   | --- | --- | --- | --- |
   | `pending` | To do | `modify status:pending progressState:` | circle-dashed |
-  | `inprogress` | In progress | `modify status:pending progressState:inprogress` | loader-circle |
+  | `inprogress` | In progress | `modify status:pending progressState:in_progress` | loader-circle |
   | `inreview` | Review | `modify status:pending progressState:review` | eye |
 
   Not `review`, which is tasksh's command: a command can't be named like one. Settings made before 0.8.62 had it as
@@ -89,14 +89,14 @@ iterative task"), and completing one makes the next as a copy of it. So a move r
 iterative card, on every platform:
 
 - Its `status:` modifications are left out, whether the On move says them or a task command it runs does (`stat:` too):
-  `inprogress` runs `modify progressState:inprogress` on one. A statement left with nothing to run is skipped, and a
+  `inprogress` runs `modify progressState:in_progress` on one. A statement left with nothing to run is skipped, and a
   move that only changes the status says so and runs nothing.
 - A `done` also clears what the kanban's moves set: each UDA they give a value (`progressState:`) and each tag they add
   (`-doing`). The next task of the series then starts in the first column, not in the one its last was moved through.
   Taskwarrior's own attributes (dates, project, priority) are kept.
 
 Wherever a column's On move runs otherwise on an iterative task, the column editor shows the line it runs, muted, under
-it (the terminal app beside it): *On an iterative task: `modify progressState:inprogress`*.
+it (the terminal app beside it): *On an iterative task: `modify progressState:in_progress`*.
 
 Everything is kept in the app's own `settings.json`, under `kanban`:
 

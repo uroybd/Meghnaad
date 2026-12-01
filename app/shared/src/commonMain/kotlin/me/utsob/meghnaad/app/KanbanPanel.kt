@@ -49,8 +49,10 @@ class KanbanState(private val store: Store) {
 
     val edited get() = draft != saved
     val udaProblem get() = udaNameProblem(draft.uda)
-    val status get() = udaStatus(store.config, draft.uda)
-    val lines get() = if (udaProblem != null) emptyList() else kanbanSetupLines(store.config, draft.uda)
+    /** The values the UDA needs: the automatic setup's while it is still to come, else the ones the saved columns use. */
+    val wanted get() = if (saved.enabled) usedValues(saved, draft.uda, store.taskCommands) else PROGRESS_VALUES
+    val status get() = udaStatus(store.config, draft.uda, wanted)
+    val lines get() = if (udaProblem != null) emptyList() else kanbanSetupLines(store.config, draft.uda, wanted)
     val review get() = hasReview(store.config)
 
     /** The move commands Set up adds to Commands (the ones not there yet). */
@@ -114,7 +116,7 @@ class KanbanState(private val store: Store) {
             busy = false
         }
         if (!automatic) {
-            save(draft.copy(enabled = true, setup = "manual", report = store.reports.firstOrNull()?.name ?: "next"))
+            save(draft.copy(enabled = true, setup = "manual", report = store.defaultReport))
             return
         }
         // Each column moves with a task command (pending, inprogress, review), added unless one of that name stands for something else.
