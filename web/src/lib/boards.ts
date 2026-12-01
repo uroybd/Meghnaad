@@ -8,6 +8,7 @@ import { callHelper } from '../engine/helpers';
 import { defaultSeriesName } from './colors';
 import { runCli, tzOffsetSeconds } from './api';
 import { splitWords } from './cmdline';
+import { TASKWARRIOR_DEFAULT_COMMAND } from './reportList';
 import type { CliResponse, CliResult } from './types';
 
 export const COLUMNS = 12;
@@ -463,7 +464,7 @@ export function newSection(board: Board, type: SectionType): Section {
     base.by = { time: { field: 'entry', step: 'week' } };
     base.rows = { time: { field: 'entry', part: 'weekday' } };
   } else if (type !== 'number' && type !== 'table') base.by = { field: 'project' };
-  if (type === 'table') base.report = 'next';
+  // A table without a report of its own runs the default one (`default.command`'s), so none is written in.
   return base;
 }
 
@@ -844,6 +845,8 @@ export async function loadBoard(
    * which applies the context itself.
    */
   contextOf: (filter: string[]) => string[] = () => [],
+  /** What a table without a report of its own runs: the one `default.command` names (`reportList.ts`). */
+  defaultReport: string = TASKWARRIOR_DEFAULT_COMMAND,
 ): Promise<Record<string, SectionData>> {
   const exports = new Map<string, Promise<CliResult>>();
   /** The filter a section (or one of its series) runs, with the board's controls in it. */
@@ -872,7 +875,7 @@ export async function loadBoard(
       const s = { ...section, by: resolveBy(section.by, controls, zone) };
       if (s.type === 'table') {
         const filter = filterOf(s);
-        const result = (await run({ args: [...splitWords(filter), s.report || 'next'] })).result;
+        const result = (await run({ args: [...splitWords(filter), s.report || defaultReport] })).result;
         return [
           s.id,
           result.kind === 'error' ? { kind: 'error', message: result.message } : { kind: 'table', result, filter },

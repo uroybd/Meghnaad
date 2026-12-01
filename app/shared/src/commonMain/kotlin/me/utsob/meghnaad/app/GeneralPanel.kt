@@ -197,12 +197,12 @@ fun GeneralPanel(store: Store, state: GeneralState) {
             if (device && state.own) Text("  this device's", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
         }
         Dim(
-            "The page the app opens on: any report, including your own, any of your boards, or a kanban while Kanban is on. Left alone it is next. " +
+            "The page the app opens on: any report, including your own, any of your boards, or a kanban while Kanban is on. Left alone it is the report your default.command names (${store.defaultReport}). " +
                 "It is kept in this app's own settings.json, not in your taskrc.",
         )
-        // One dropdown, in sections: the reports (next first, the default), then the boards, then the kanbans.
-        val reports = listOf("next (the default)" to null as Homepage?) +
-            store.offeredReports.filter { it.name != "next" }.map { it.name to Homepage(report = it.name) }
+        // One dropdown, in sections: the reports (the default first), then the boards, then the kanbans.
+        val reports = listOf("${store.defaultReport} (the default)" to null as Homepage?) +
+            store.offeredReports.filter { it.name != store.defaultReport }.map { it.name to Homepage(report = it.name) }
         val boards = store.boards.map { it.name to Homepage(board = it.id) }
         val kanbans = state.kanbans.map { it.name to Homepage(kanban = it.id) }
         val pages = reports + boards + kanbans
@@ -219,13 +219,13 @@ fun GeneralPanel(store: Store, state: GeneralState) {
         }
         if (device && state.own) {
             TextButton({ scope.launch { state.putBack() } }, enabled = !state.busy) {
-                Text("Use everyone's (${state.everyones?.name ?: "next"})")
+                Text("Use everyone's (${state.everyones?.name ?: store.defaultReport})")
             }
         }
         if (!device && store.deviceRaw?.containsKey("homepage") == true) {
             val mine = parseHomepage(store.deviceRaw?.get("homepage"))
             Text(
-                "This device uses its own: ${mine?.name ?: "next"} (in This device)",
+                "This device uses its own: ${mine?.name ?: store.defaultReport} (in This device)",
                 color = MaterialTheme.colorScheme.primary,
                 fontSize = 13.sp,
                 modifier = Modifier.clickable { store.settingsTab = SettingsTab.Device },

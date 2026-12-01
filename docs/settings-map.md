@@ -39,7 +39,7 @@ Each line is a page, a part of it (a heading), or a setting: its name as shown, 
 
 - **Meghnaad**: the app itself
   - **General**
-    - Home page: choice (next; Reports; Boards; Kanbans while Kanban is on; "not found" for one that is gone),
+    - Home page: choice (the report `default.command` names; Reports; Boards; Kanbans while Kanban is on; "not found" for one that is gone),
       `homepage`
     - `settings.json`: the whole file, with its problems as the linter finds them (`lintSettings`)
       - web, phone: a box to edit it in, Copy, Reset

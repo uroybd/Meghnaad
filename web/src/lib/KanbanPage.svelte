@@ -61,7 +61,7 @@
   const kanban = $derived<Kanban | null>(store.kanbans.find((k) => k.id === store.kanbanId) ?? null);
 
   // What the page shows it with: the saved report, filter and Completed since, or what was chosen over them here.
-  const report = $derived(store.kanbanReport ?? kanban?.report ?? 'next');
+  const report = $derived(store.kanbanReport ?? kanban?.report ?? store.defaultReport);
   let filter = $state('');
   let since = $state('');
   // A kanban opened (or its saved filter changed): what was typed over it this visit, else its own.

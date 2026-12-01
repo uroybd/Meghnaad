@@ -321,7 +321,7 @@ private fun SectionForm(store: Store, s: Section, controls: List<Control>, onCha
         }
 
         if (s.type == "table") {
-            Pick("Report", store.offeredReports.map { it.name to it.name }, s.report ?: "next") { onChange(s.copy(report = it)) }
+            Pick("Report", store.offeredReports.map { it.name to it.name }, s.report ?: store.defaultReport) { onChange(s.copy(report = it)) }
             return@Column
         }
 

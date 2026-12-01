@@ -181,8 +181,8 @@ private fun BoardCard(store: Store, section: Section, data: SectionData?, width:
                     is SectionData.Table -> {
                         // What it ran, so its Export button exports the same tasks (BoardSection.svelte).
                         val e = remember(data) {
-                            val words = rustHelpers().splitWords(data.filter) + (section.report ?: "next")
-                            Entry(0, CliInput(args = words), section.report ?: "next").also { it.result = data.result }
+                            val words = rustHelpers().splitWords(data.filter) + (section.report ?: store.defaultReport)
+                            Entry(0, CliInput(args = words), section.report ?: store.defaultReport).also { it.result = data.result }
                         }
                         ResultBlock(store, e)
                     }

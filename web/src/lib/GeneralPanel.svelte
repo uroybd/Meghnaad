@@ -221,10 +221,10 @@
         >Home page{#if device && own}<span class="tag">this device's</span>{/if}</span
       >
       <select bind:value={choice} onchange={() => (done = false)}>
-        <option value="">next (the default)</option>
+        <option value="">{store.defaultReport} (the default: default.command)</option>
         <optgroup label="Reports">
           {#each store.offeredReports as r (r.name)}
-            {#if r.name !== 'next'}<option value="report:{r.name}">{r.name}</option>{/if}
+            {#if r.name !== store.defaultReport}<option value="report:{r.name}">{r.name}</option>{/if}
           {/each}
         </optgroup>
         {#if store.boards.length}
@@ -244,14 +244,14 @@
     </label>
     {#if device && own}
       <button class="small ghost" onclick={putBack} disabled={busy}
-        >Use everyone's ({toValue(everyones) || 'next'})</button
+        >Use everyone's ({toValue(everyones) || store.defaultReport})</button
       >
     {/if}
   </div>
   {#if !device && store.deviceRaw && 'homepage' in store.deviceRaw}
     <p class="dim">
       This device uses its own:
-      <code>{toValue(parseHomepage(store.deviceRaw.homepage)) || 'next'}</code>
+      <code>{toValue(parseHomepage(store.deviceRaw.homepage)) || store.defaultReport}</code>
       (<a href="/settings/device" onclick={(e) => (e.preventDefault(), (store.settingsTab = 'device'))}
         >in This device</a
       >).

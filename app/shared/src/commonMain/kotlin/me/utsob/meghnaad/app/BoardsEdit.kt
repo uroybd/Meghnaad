@@ -163,7 +163,6 @@ fun newSection(board: Board, type: String): Section {
         w = at.w,
         h = at.h,
         type = type,
-        report = if (type == "table") "next" else null,
         by = by,
         rows = rows,
     )
@@ -176,7 +175,7 @@ fun withType(section: Section, type: String): Section {
     if (isChartType(type) && (next.by == null || (type == "heatmap" && next.by?.groups != null))) {
         next = next.copy(by = if (type == "line" || type == "area" || type == "heatmap") By(time = TimeBy("entry", "week")) else By(field = "project"))
     }
-    if (type == "table" && next.report == null) next = next.copy(report = "next")
+    // A table without a report of its own runs the default one (`default.command`'s), so none is written in.
     // A pie has one series, and none stacks. Only a heatmap has rows: it starts with the weekday of the date it is cut by.
     if (isRoundType(type)) next = next.copy(series = emptyList(), stacked = null)
     // Only a bar, line or area chart is stacked by a field.

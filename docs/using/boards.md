@@ -45,7 +45,7 @@ slice for its figure; on a phone, tap. Axis labels are thinned so none is cut of
 | **Radar chart** | The values around a circle, a shape per series. Good for comparing two or three series over a few values |
 | **Polar area chart** | A pie whose slices differ in how far they reach rather than their angle |
 | **Heatmap** | A grid of columns, rows and cell strength; see [Heatmaps](#heatmaps) |
-| **Table** | Any report (`next`, `list`, one of yours) over the section's filter, drawn as on the Tasks page |
+| **Table** | Any report (`next`, `list`, one of yours; left unset, the one `default.command` names) over the section's filter, drawn as on the Tasks page |
 
 ### Heatmaps
 

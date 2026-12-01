@@ -253,6 +253,9 @@ class Store(
     }
     val reports: List<ReportMeta> get() = config?.reports ?: emptyList()
 
+    /** The report a page opens when nothing names one: the one `default.command` names ([defaultReport]). */
+    val defaultReport: String get() = defaultReport(config?.config?.settings, reports)
+
     /** Reports named `_something` are hidden helpers: left out of the lists to pick from unless this is on. */
     var showHiddenReports by mutableStateOf(prefs.get(SHOW_HIDDEN_KEY) == "1")
         private set
@@ -295,7 +298,7 @@ class Store(
     var boardEditor by mutableStateOf<BoardEditor?>(null)
 
     /** The report in focus, and the extra filter on it. Running a report in the console sets these too. */
-    var report by mutableStateOf("next")
+    var report by mutableStateOf(TASKWARRIOR_DEFAULT_COMMAND)
     var filter by mutableStateOf("")
 
     /** The live table of the Tasks view: the report currently in focus. */
@@ -622,7 +625,7 @@ class Store(
     /** What each section of [board] shows now: their filters run, their numbers worked out (see [loadBoard]). */
     suspend fun loadBoardData(board: Board): Map<String, SectionData> {
         val cfg = config?.config
-        return loadBoard(tw, board, boardZone()) { contextWords(it, cfg) }
+        return loadBoard(tw, board, boardZone(), defaultReport) { contextWords(it, cfg) }
     }
 
     /** What a selection control offers: the values its source has (`choicesOf`), a UDA's in the order of its values. */
@@ -661,7 +664,7 @@ class Store(
                 view = View.Tasks
             }
             force -> {
-                report = "next"
+                report = defaultReport
                 view = View.Tasks
             }
         }

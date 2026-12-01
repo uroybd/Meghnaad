@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHiddenReport, offeredReports } from './reportList';
+import { defaultReport, isHiddenReport, offeredReports } from './reportList';
 import type { ReportMeta } from './types';
 
 const r = (name: string): ReportMeta => ({ name, description: null, columns: [], filter: null, sort: null });
@@ -24,5 +24,20 @@ describe('hidden reports', () => {
   it('leave the list as it is when there are none', () => {
     const plain = [r('next'), r('list')];
     expect(offeredReports(plain, false, 'next')).toEqual(plain);
+  });
+});
+
+describe('the default report', () => {
+  it('is the report default.command names, as a bare task runs it', () => {
+    expect(defaultReport({ 'default.command': 'list' }, ALL)).toBe('list');
+    expect(defaultReport({ 'default.command': 'project:Home my_report' }, ALL)).toBe('my_report');
+    expect(defaultReport({ 'default.command': 'list project:Home' }, ALL)).toBe('list');
+  });
+
+  it("is Taskwarrior's next when the taskrc doesn't say, or names no report", () => {
+    expect(defaultReport({}, ALL)).toBe('next');
+    expect(defaultReport(undefined, [])).toBe('next');
+    expect(defaultReport({ 'default.command': 'summary' }, ALL)).toBe('next');
+    expect(defaultReport({ 'default.command': 'summary' }, [r('list'), r('ls')])).toBe('list');
   });
 });

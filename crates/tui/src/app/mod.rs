@@ -711,13 +711,7 @@ impl App {
         };
         let loaded = model::load_config(&self.task).and_then(|cfg| {
             if self.report_name.is_empty() {
-                let def = cfg.settings.get("default.command").cloned().unwrap_or_default();
-                let first = split_words(&def).into_iter().next().unwrap_or_default();
-                self.report_name = if cfg.reports.contains_key(&first) {
-                    first
-                } else {
-                    "next".into()
-                };
+                self.report_name = model::default_report(&cfg);
             }
             let pending = model::pending(&self.task)?;
             let report = model::report(

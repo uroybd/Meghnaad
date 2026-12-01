@@ -82,7 +82,7 @@
     const cfg = store.config?.config;
     const contextOf = (words: string[]) => contextWords(words, undefined, cfg);
     const t = setTimeout(() => {
-      void loadBoard($state.snapshot(board) as Board, zone, undefined, contextOf).then((d) => {
+      void loadBoard($state.snapshot(board) as Board, zone, undefined, contextOf, store.defaultReport).then((d) => {
         if (mine === asked) data = d;
       });
     }, 150);

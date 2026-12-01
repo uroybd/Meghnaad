@@ -22,7 +22,7 @@ tab, and the browser's back button goes where you were.
 
 | Address | Page |
 | --- | --- |
-| `/` | Your **home page** (Settings → General): a report or a board, `next` if you haven't chosen |
+| `/` | Your **home page** (Settings → General): a report or a board, else the report `default.command` names |
 | `/report/<name>` | Tasks, as that report: `/report/next`, `/report/list`, and any report of your own by name |
 | `/projects` `/tags` `/summary` `/calendar` `/burndown` `/console` | those pages |
 | `/boards`, `/board/<slug>` | the list of boards, and one board (see [Boards](boards.md#boards)) |

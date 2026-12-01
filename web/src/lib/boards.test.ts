@@ -142,7 +142,7 @@ describe('the grid', () => {
     const b = board([sec('number', 0, 0, 3, 2)]);
     expect(newSection(b, 'number')).toMatchObject({ id: 'number-2', x: 3, y: 0, w: 3, h: 2 });
     expect(newSection(b, 'line').by).toEqual({ time: { field: 'entry', step: 'week' } });
-    expect(newSection(b, 'table').report).toBe('next');
+    expect(newSection(b, 'table').report).toBeUndefined();
     // A heatmap is a column for each week and a row for each weekday, as strong as the tasks added then.
     const heat = newSection(b, 'heatmap');
     expect(heat).toMatchObject({

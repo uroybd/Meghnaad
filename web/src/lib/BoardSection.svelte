@@ -73,8 +73,8 @@
       ? {
           id: 0,
           // What it ran, so its Export button exports the same tasks.
-          input: { args: [...splitWords(data.filter), section.report || 'next'] },
-          title: section.report || 'next',
+          input: { args: [...splitWords(data.filter), section.report || store.defaultReport] },
+          title: section.report || store.defaultReport,
           result: data.result,
           loading: false,
           failure: null,

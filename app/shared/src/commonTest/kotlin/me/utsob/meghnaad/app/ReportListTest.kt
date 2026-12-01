@@ -33,4 +33,15 @@ class ReportListTest {
         val plain = listOf(r("next"), r("list"))
         assertEquals(plain, offeredReports(plain, false, "next"))
     }
+
+    @Test
+    fun theDefaultReportIsTheOneDefaultCommandNames() {
+        val all = listOf("next", "_reviewed", "list", "my_report").map { ReportMeta(name = it) }
+        assertEquals("list", defaultReport(mapOf("default.command" to "list project:Home"), all))
+        assertEquals("my_report", defaultReport(mapOf("default.command" to "project:Home my_report"), all))
+        assertEquals("next", defaultReport(emptyMap(), all))
+        assertEquals("next", defaultReport(null, emptyList()))
+        assertEquals("next", defaultReport(mapOf("default.command" to "summary"), all))
+        assertEquals("list", defaultReport(mapOf("default.command" to "summary"), listOf("list", "ls").map { ReportMeta(name = it) }))
+    }
 }

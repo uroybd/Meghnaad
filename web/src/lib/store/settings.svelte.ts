@@ -41,7 +41,7 @@ import {
 } from '../keymap';
 import { lucide } from '../lucideLib.svelte';
 import { loadChoices, NO_CONTEXT, saveChoices, type Scope } from '../pageContext';
-import { isHiddenReport, offeredReports as pickable } from '../reportList';
+import { defaultReport as defaultReportOf, isHiddenReport, offeredReports as pickable } from '../reportList';
 import { settingsData } from '../settingsData.svelte';
 import type { ConfigResponse, ReportMeta } from '../types';
 import { StoreBase } from './base.svelte';
@@ -145,6 +145,8 @@ export abstract class SettingsStore extends StoreBase {
   /** The boards in `settings.json`: pages of numbers, tables and charts. */
   boards = $derived<Board[]>(this.appSettings?.boards ?? []);
   reports = $derived<ReportMeta[]>(this.config?.reports ?? []);
+  /** The report a page opens when nothing names one: the one `default.command` names (`reportList.ts`). */
+  defaultReport = $derived(defaultReportOf(this.config?.config.settings, this.reports));
   /** Reports named `_something` are hidden helpers: left out of the lists to pick from unless this is on. */
   showHiddenReports = $state(readFlag(SHOW_HIDDEN_KEY));
   /** The reports to pick from (the sidebar, the Tasks page's report box). */

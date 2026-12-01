@@ -95,7 +95,7 @@
   <dl>
     {#if section.type === 'table'}
       <dt>Report</dt>
-      <dd><code>{section.report || 'next'}</code></dd>
+      <dd><code>{section.report || store.defaultReport}</code></dd>
     {:else}
       <dt>Measure</dt>
       <dd>{describeMeasure(section.measure)}{section.series?.length ? ' (unless a series says otherwise)' : ''}</dd>

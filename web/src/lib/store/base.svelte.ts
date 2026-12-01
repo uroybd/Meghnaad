@@ -6,6 +6,7 @@ import { saidKind, saidText } from '../said';
 import type { Scope } from '../pageContext';
 import type { CliResult, HookLine, Row } from '../types';
 import type { Answers } from '../api';
+import { TASKWARRIOR_DEFAULT_COMMAND } from '../reportList';
 
 export interface Entry {
   id: number;
@@ -87,7 +88,7 @@ export abstract class StoreBase {
   /** The live table in the Tasks view: the report currently in focus. */
   live = $state<Entry | null>(null);
   /** The report and extra filter in focus. Running a report in the console sets these too. */
-  report = $state('next');
+  report = $state(TASKWARRIOR_DEFAULT_COMMAND);
   filter = $state('');
   /** JSON of the args `live` was loaded with, so we don't fetch the same thing twice. */
   liveKey = '';

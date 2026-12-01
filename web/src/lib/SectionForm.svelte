@@ -71,7 +71,6 @@
     if (type === 'heatmap') {
       if (!section.rows) patch.rows = { time: { field: section.by?.time?.field ?? 'entry', part: 'weekday' } };
     } else patch.rows = undefined;
-    if (type === 'table' && !section.report) patch.report = 'next';
     // Only a bar, line or area chart is stacked by a field.
     if (!isStackableType(type)) patch.stackBy = undefined;
     set(patch);
@@ -163,7 +162,7 @@
   {#if section.type === 'table'}
     <label>
       Report
-      <select value={section.report ?? 'next'} onchange={(e) => set({ report: e.currentTarget.value })}>
+      <select value={section.report ?? store.defaultReport} onchange={(e) => set({ report: e.currentTarget.value })}>
         {#each store.offeredReports as r (r.name)}<option value={r.name}>{r.name}</option>{/each}
       </select>
     </label>

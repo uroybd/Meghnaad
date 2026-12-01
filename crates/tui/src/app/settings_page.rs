@@ -465,13 +465,15 @@ impl App {
         Ok(())
     }
 
-    /// The home page, from a list: `next`, then each report, board and kanban (while Kanban is on).
+    /// The home page, from a list: the default report (`default.command`'s), then each report, board and kanban (while
+    /// Kanban is on).
     fn choose_home(&mut self) {
-        let mut options = vec![("next (the default)".to_owned(), None)];
+        let def = crate::model::default_report(&self.cfg);
+        let mut options = vec![(format!("{def} (the default)"), None)];
         options.extend(
             self.report_names()
                 .into_iter()
-                .filter(|r| *r != "next")
+                .filter(|r| *r != def)
                 .map(|r| (format!("report  {r}"), Some(Homepage::Report(r.to_owned())))),
         );
         options.extend(

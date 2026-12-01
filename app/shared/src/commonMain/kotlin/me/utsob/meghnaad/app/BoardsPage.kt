@@ -222,7 +222,7 @@ private fun SectionInfoDialog(store: Store, section: Section, data: SectionData,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoHeading("What it shows")
-                if (section.type == "table") InfoLine("Report", section.report ?: "next") else InfoLine("Measure", describeMeasure(section.measure))
+                if (section.type == "table") InfoLine("Report", section.report ?: store.defaultReport) else InfoLine("Measure", describeMeasure(section.measure))
                 InfoLine("Context", (inForce ?: "none") + if (named == null) " (the console's)" else " (set in the filter)")
                 describeBy(section.by)?.let { InfoLine("Grouped by", it) }
                 section.stackBy?.let { st ->

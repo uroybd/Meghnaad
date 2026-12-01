@@ -108,6 +108,16 @@ describe('following an address', () => {
     expect(store.toast?.text).toContain('no board called gone');
   });
 
+  it('opens the report default.command names when there is no home page', async () => {
+    store.config = {
+      ...config(),
+      config: { settings: { 'default.command': 'list project:Home' } },
+    } as unknown as ConfigResponse;
+    store.view = 'tags';
+    await go('/');
+    expect([store.view, store.report]).toEqual(['tasks', 'list']);
+  });
+
   it('opens the home page for the front page, whatever was shown, and next when there is none', async () => {
     store.view = 'tags';
     await go('/');

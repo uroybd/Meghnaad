@@ -76,7 +76,7 @@ export abstract class NavigationStore extends SettingsStore {
       this.report = home.report;
       this.view = 'tasks';
     } else if (force) {
-      this.report = 'next';
+      this.report = this.defaultReport;
       this.view = 'tasks';
     }
   }

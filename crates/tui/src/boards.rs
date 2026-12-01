@@ -259,7 +259,7 @@ pub fn load(
             match s.kind {
                 Kind::Table => {
                     let filter = split_words(&filter_of(None, None)?);
-                    let name = s.report.clone().unwrap_or_else(|| "next".into());
+                    let name = s.report.clone().unwrap_or_else(|| crate::model::default_report(cfg));
                     let report = crate::model::report(task, cfg, &name, &filter, ctx.now, look)?;
                     let mut words = filter;
                     words.push(name);

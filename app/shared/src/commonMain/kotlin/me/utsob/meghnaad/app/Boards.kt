@@ -623,6 +623,8 @@ suspend fun loadBoard(
     tw: Tw,
     board: Board,
     zone: Zone,
+    /** What a table without a report of its own runs: the one `default.command` names ([defaultReport]). */
+    defaultReport: String = TASKWARRIOR_DEFAULT_COMMAND,
     /** The context's read filter for a filter's `export` ([contextWords]): `export` leaves it out, as Taskwarrior's does. */
     contextOf: (List<String>) -> List<String> = { emptyList() },
 ): Map<String, SectionData> {
@@ -650,7 +652,7 @@ suspend fun loadBoard(
             when {
                 s.type == "table" -> {
                     val filter = filterOf(s)
-                    val r = tw.run(args = rustHelpers().splitWords(filter) + (s.report ?: "next")).result
+                    val r = tw.run(args = rustHelpers().splitWords(filter) + (s.report ?: defaultReport)).result
                     if (r is CliResult.Error) SectionData.Failed(r.value.message) else SectionData.Table(r, filter)
                 }
                 s.type == "number" -> {

@@ -25,7 +25,7 @@ class BoardsEditTest {
         assertEquals(listOf("number-2", 7, 2, 3), listOf(n.id, n.y, n.h, n.w))
         assertEquals(By(time = TimeBy("entry", "week")), newSection(board, "line").by)
         assertEquals(By(field = "project"), newSection(board, "donut").by)
-        assertEquals("next", newSection(board, "table").report)
+        assertEquals(null, newSection(board, "table").report)
         assertNull(newSection(board, "number").by)
     }
 
@@ -119,7 +119,7 @@ class BoardsEditTest {
         val number = sec("n")
         assertEquals(By(field = "project"), withType(number, "bar").by)
         assertEquals(By(time = TimeBy("entry", "week")), withType(number, "area").by)
-        assertEquals("next", withType(number, "table").report)
+        assertEquals(null, withType(number, "table").report)
         val chart = sec("c", type = "bar").copy(by = By(field = "tags"), stacked = true, series = listOf(Series("a"), Series("b")))
         val pie = withType(chart, "pie")
         assertEquals(emptyList(), pie.series)

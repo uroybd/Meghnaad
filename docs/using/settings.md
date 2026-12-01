@@ -39,11 +39,12 @@ too (`"reminders"`), so a device on a shared ID reminds as the others do. The te
 ## General
 
 **General** sets the **home page**, the page the app opens on: any report (including your own), any of your boards, or
-one of your [kanbans](kanban.md) while Kanban is on. The default is `next`. It is kept in the app's own `settings.json`
+one of your [kanbans](kanban.md) while Kanban is on. The default is the report your taskrc's `default.command` names
+(`next` when it names none). It is kept in the app's own `settings.json`
 (`"homepage": { "report": "list" }`, `{ "board": "week" }` or `{ "kanban": "work" }`), not your taskrc, so it is the same on every device that signs in to the same deployment, unless a device has
 [its own](#this-device). A link to a task
-still opens that task, and a report, board or kanban that is gone (or a kanban while Kanban is off) opens `next`. (The taskrc's `default.command` is different: it
-is the command a line runs when it names none.)
+still opens that task, and a report, board or kanban that is gone (or a kanban while Kanban is off) opens that default report. (`default.command` is also
+the command a line runs when it names none.)
 
 Below it, **settings.json** unfolds to the whole of the app's own settings file (home page, appearance, task commands,
 boards and keys, and the terminal app's and the phone's own), in a box you can edit or paste a whole file over. **Copy**
@@ -529,7 +530,7 @@ Delete, then the commands) fold into that menu, and open out again when there's 
 
 **On an iterative task** (`+ITERATIVE`) a command runs without its `status:` changes, because Taskwarrior refuses to
 change one's status by hand ("Clear iter to end the series instead"): `doing` for `modify status:pending
-progressState:inprogress` runs `modify progressState:inprogress` there. A statement left with nothing to run is
+progressState:in_progress` runs `modify progressState:in_progress` there. A statement left with nothing to run is
 skipped, and a command that only changes the status says so and runs nothing. This holds wherever the app runs a
 command on a task for you (the ⋯ menu, the bar over selected tasks, where iterative tasks get theirs apart from the
 rest, the terminal app's `c` menu, and a [kanban's moves](kanban.md#iterative-tasks-on-a-kanban)), on every platform,

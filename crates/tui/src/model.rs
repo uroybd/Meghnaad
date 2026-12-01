@@ -19,6 +19,31 @@ use crate::task::Task;
 /// # Errors
 ///
 /// `task` could not be run.
+/// What `task` runs with no command when the taskrc doesn't say (`default.command`'s default).
+pub const TASKWARRIOR_DEFAULT_COMMAND: &str = "next";
+
+/// The report a page opens when nothing else names one: the first report `default.command` names (`list project:Home`
+/// is `list`), as a bare `task` runs it. Where it names none (a command such as `summary`), `next` when there is one,
+/// else the first report (reportList.ts `defaultReport`).
+pub fn default_report(cfg: &Config) -> String {
+    let line = cfg
+        .settings
+        .get("default.command")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(TASKWARRIOR_DEFAULT_COMMAND);
+    if let Some(named) = tc_core::filter::split_words(line)
+        .into_iter()
+        .find(|w| cfg.reports.contains_key(w))
+    {
+        return named;
+    }
+    if cfg.reports.is_empty() || cfg.reports.contains_key(TASKWARRIOR_DEFAULT_COMMAND) {
+        return TASKWARRIOR_DEFAULT_COMMAND.to_owned();
+    }
+    cfg.reports.keys().next().cloned().unwrap_or_default()
+}
+
 pub fn load_config(task: &Task) -> Result<Config, String> {
     Ok(taskrc::parse(&task.read(&["_show"])?).config)
 }
@@ -539,6 +564,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_default_report_is_the_one_default_command_names() {
+        // As `task _show` gives them: the built-in reports with the taskrc's own.
+        let reports = "report.next.columns=id\nreport.list.columns=id\nreport.ls.columns=id\n";
+        let of = |rc: &str| default_report(&tc_core::taskrc::parse(&format!("{reports}{rc}")).config);
+        assert_eq!(of("default.command=list project:Home\n"), "list");
+        assert_eq!(of("default.command=project:Home ls\n"), "ls");
+        assert_eq!(of(""), "next");
+        assert_eq!(of("default.command=summary\n"), "next");
+        let without_next = tc_core::taskrc::parse("report.ls.columns=id\ndefault.command=summary\n").config;
+        assert_eq!(default_report(&without_next), "ls");
+    }
 
     const NOW: i64 = 1_791_376_200; // 2026-10-07 12:30:00 UTC
 
