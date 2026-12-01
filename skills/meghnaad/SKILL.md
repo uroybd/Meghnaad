@@ -67,6 +67,12 @@ next month, not its end):
 | `now + 3d`, `2026-12-24`, `2026-12-24T09:00` | three days from now; a date; a date and local time |
 | `later` | no particular date (`9999-12-30`) |
 
+A due date names a day the task is due by, so it is the end of that day, never its midnight start: a bare date, `today`,
+`tomorrow` or a weekday would make the task overdue the moment that day begins. Write `eod` for today, `eod+1d` for
+tomorrow, `fri+1d-1s` for the end of Friday, and `2026-12-24T23:59:59` for a given date. `eow`, `eom` and the other
+`eo…` dates already end their period. A date with a time the person gave (`2026-12-24T09:00`) stays as given.
+`scheduled` and `wait` are different: they start a day, so midnight is right for them.
+
 ## 4. Name tasks by UUID
 
 Working-set IDs (`1`, `2`, …) change whenever a task is completed or deleted, and between your read and your write. Use
@@ -75,8 +81,8 @@ the UUID from an export; its first 8 characters are enough (`06dcf9a8 done`).
 ## 5. Change tasks
 
 ```sh
-meghnaad rc.verbose=new-uuid add 'Call the plumber' project:Home due:tomorrow +phone   # prints: Created task <uuid>.
-meghnaad 06dcf9a8 modify priority:H due:fri
+meghnaad rc.verbose=new-uuid add 'Call the plumber' project:Home due:eod+1d +phone   # prints: Created task <uuid>.
+meghnaad 06dcf9a8 modify priority:H due:fri+1d-1s
 meghnaad 06dcf9a8 annotate 'Asked for a quote'
 meghnaad 06dcf9a8 start      # stop, done likewise
 ```
