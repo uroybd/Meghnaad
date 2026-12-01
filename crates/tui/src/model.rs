@@ -221,9 +221,14 @@ pub fn ctx(cfg: &Config, moments: impl Iterator<Item = i64>, now: i64, look: Loo
             "dependency": cfg.indicator("dependency.indicator"),
         },
         "journal": journal,
-        "transformations": look.rules.iter().map(|r| json!({
-            "match": r.pattern, "replace": r.replace, "fields": r.fields, "condition": r.condition, "tasks": r.tasks,
-        })).collect::<Vec<_>>(),
+        // Each rule whole, as settings.json keeps it (its kind and what that kind takes), with the tasks its condition matched.
+        "transformations": look.rules.iter().map(|r| {
+            let mut rule = r.to_json();
+            if let Some(o) = rule.as_object_mut() {
+                o.insert("tasks".into(), json!(r.tasks));
+            }
+            rule
+        }).collect::<Vec<_>>(),
         "id_fallback": look.id_fallback,
     }))
     .ok()
@@ -654,6 +659,38 @@ mod tests {
         );
         assert_eq!(table.cells[0][1].text, "fix BOR-7");
         assert!(table.cells[0][1].blocks.is_some());
+    }
+
+    #[test]
+    fn every_kind_of_transformation_reaches_the_cells() {
+        // A UDA with values, as `progressState` is: its pill says the value as a case rule writes it.
+        let config =
+            cfg("uda.stage.type=string\nuda.stage.values=in_progress,product_review\nreport.x.columns=id,stage\n");
+        let t = json!({ "id": 1, "uuid": "u", "status": "pending", "description": "d", "stage": "product_review" });
+        let r = row(&t, &config, &BTreeSet::new(), NOW).unwrap();
+        let (cols, _) = columns(&config, "x");
+        let rules = [
+            Rule {
+                kind: "case".into(),
+                from: "snake".into(),
+                to: "title".into(),
+                fields: vec!["stage".into()],
+                ..Rule::default()
+            },
+            Rule {
+                kind: "affix".into(),
+                prefix: "Now: ".into(),
+                fields: vec!["stage".into()],
+                ..Rule::default()
+            },
+        ];
+        let look = Look {
+            rules: &rules,
+            id_fallback: false,
+        };
+        let table = cells::format(&cols, &[r], &ctx(&config, std::iter::empty(), NOW, look).unwrap());
+        assert_eq!(table.cells[0][1].text, "product_review");
+        assert_eq!(table.cells[0][1].label.as_deref(), Some("Now: Product Review"));
     }
 
     #[test]
