@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { formatFor } from './dateformat';
-  import { formatTable } from './format';
+  import { emptyColumns, formatRows } from './format';
   import { ArrowDown, ArrowUp, Download, Rows3 } from './icons';
   import LazyView from './LazyView.svelte';
   import { lazyRows, MORE_ROWS } from './lazyRows.svelte';
@@ -64,15 +64,16 @@
     },
     transformations: store.rules,
     idFallback: store.appearance.idFallback,
+    colors: store.config?.colors,
   });
-  // What every cell shows, worked out by the engine for the whole table at once.
-  const table = $derived(formatTable(result.columns, result.rows, ctx));
   // The columns shown: without `print.empty.columns` (Taskwarrior's default) one with nothing in it is left out, as the real
-  // `task` does. A table with no rows keeps its columns, so it still reads as a table.
+  // `task` does. A table with no rows keeps its columns, so it still reads as a table. The engine says which are empty
+  // in every row without making the cells of rows not drawn yet.
+  const empty = $derived(result.print_empty_columns ? [] : emptyColumns(result.columns, result.rows, ctx));
   const shown = $derived(
     result.columns
       .map((col, ci) => ({ col, ci }))
-      .filter(({ ci }) => result.print_empty_columns || !result.rows.length || !table.empty[ci]),
+      .filter(({ ci }) => result.print_empty_columns || !result.rows.length || !empty[ci]),
   );
   const keys = $derived(parseSort(result.sort));
   // A header above each group, when the sort has a `/`: what its tasks have in common.
@@ -122,6 +123,8 @@
     () => `${result.report}\0${result.sort ?? ''}`,
     () => tail,
   );
+  // What each cell drawn shows, worked out by the engine for the rows drawn only, each row once (`formatRows`).
+  const cells = $derived(formatRows(result.columns, lazy.rows, ctx));
 
   // The select-all box: ticked when every row is, half when some are.
   const allUuids = $derived(result.rows.map((r) => r.uuid));
@@ -235,7 +238,7 @@
         {result}
         rows={lazy.rows}
         {shown}
-        cells={table.cells}
+        {cells}
         {heads}
         {entry}
         {selectable}

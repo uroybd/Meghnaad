@@ -5,6 +5,8 @@ import {
   chartProps,
   choiceColor,
   choiceOf,
+  hueOf,
+  pillColor,
   contrast,
   css,
   defaultSeriesColor,
@@ -199,5 +201,15 @@ describe('a UDA value as a pill (spec 0034)', () => {
     expect(choiceColor('size', 'M', 1, undefined, true)).toBe(defaultSeriesColor(1, true));
     expect(choiceColor('size', 'L', 2, { 'uda.size.L': { fg: 5 } }, false)).not.toBe(defaultSeriesColor(2, false));
     expect(choiceColor('size', 'XL', -1, undefined, false)).toBeNull();
+  });
+  it('is drawn from the engine’s look (spec 0042): the taskrc’s style, else its place, grey for none', () => {
+    const roles = (place: string) => ['uda.size', 'uda.size.M', `choice.${place}`];
+    expect(pillColor({ roles: roles('1') }, false)).toBe(defaultSeriesColor(1, false));
+    expect(pillColor({ roles: roles('1'), style: { fg: 5 } }, true)).toBe(hueOf({ fg: 5 }, true));
+    // Only a background: that is its colour, as the terminal and the phone take it.
+    expect(pillColor({ roles: roles('1'), style: { bg: 4 } }, false)).toBe(hueOf({ fg: 4 }, false));
+    expect(pillColor({ roles: roles('other'), style: { fg: 5 } }, false)).toBeNull();
+    expect(pillColor({ roles: ['urgency', 'urgency.crit'] }, false)).toBeNull();
+    expect(pillColor(undefined, false)).toBeNull();
   });
 });

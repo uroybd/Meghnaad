@@ -272,3 +272,20 @@ colour was ignored here), else its place's colour, grey for `choice.other` and u
 `theme::choice` stays for the task info and the Kanban cards until steps 3 and 4. Checks: format, lint, `cargo test`
 (1344).
 
+**2026-12-01, step 2c built (the web draws from the look, the rows drawn only).**
+
+- `web/src/lib/format.ts`: the context sends the taskrc's `colors`; `formatRows` makes the cells of the rows drawn
+  (the `lazyRows` window: 200, then 300 more at a time), each row once, kept per table and dropped when its settings
+  or columns change; `emptyColumns` asks the engine which columns are empty in every row; `pillPlace` and
+  `roleClasses` read the look (`uda.priority.H` is the existing `pri-h` class, `urgency.crit` `urg-crit`, `dim`,
+  `multiline`).
+- `colors.ts`: `hueOf` (a taskrc colour as one hue, shared with the charts' value colours) and `pillColor`;
+  `ChoicePill` takes a `look`, its old props kept for the task's details and Kanban cards until steps 3 and 4.
+- `ReportTable`, `ReportRows`, `ReportCell`: a table's cells are no longer worked out for every row up front; a cell
+  that is not a pill takes `look.style` as its colour (as the priority cell did from the config), a pill draws its
+  own; `blank` is the engine's `empty`.
+- Moved to 2e: the web building its cell context from the engine (`Ctx::of`) rather than by hand. It rewrites the
+  hand-made contexts of several web test files, which 2e's shared fixture replaces anyway, and is the same change
+  for the phone.
+- Checks: web tests (1079), `npm run check`, `npm run lint:js`.
+

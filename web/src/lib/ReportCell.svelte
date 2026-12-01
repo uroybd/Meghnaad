@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChoicePill from './ChoicePill.svelte';
   import DepLink from './DepLink.svelte';
-  import { trimNumber, type Cell } from './format';
+  import { pillPlace, trimNumber, type Cell } from './format';
   import { inlineText } from './markdown';
   import MarkdownNodes from './MarkdownNodes.svelte';
   import ProgressBar from './ProgressBar.svelte';
@@ -49,8 +49,8 @@
   <span class="cap chips"
     >{#each c.chips as t (t)}<TagChip tag={t} active={activeTags.includes(t)} onclick={ontag} />{/each}</span
   >
-{:else if c.choice != null}
-  <ChoicePill name={col.name} value={c.text} choice={c.choice} label={c.label} />
+{:else if pillPlace(c.look) !== undefined}
+  <ChoicePill value={c.text} label={c.label} look={c.look} />
 {:else if c.blocks && inlineText(c.blocks) != null}
   <!-- One line of Markdown (a ticket key a transformation made a link): its words in line, beside a label. -->
   <span class="cap"><MarkdownNodes nodes={c.blocks[0]?.c ?? []} /></span>

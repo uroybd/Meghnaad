@@ -64,6 +64,38 @@ export interface Ctx {
   transformations?: Transformation[];
   /** `appearance.idFallback`: a task with no ID shows its short uuid, dimmed, rather than `-`. */
   idFallback?: boolean;
+  /** The taskrc's colours in force (the config's `colors`): what a cell's `look.style` is taken from. */
+  colors?: Record<string, Resolved>;
+}
+
+/** A cell's look, as the engine gives it. */
+export type CellLook = NonNullable<Cell['look']>;
+
+/**
+ * Whether the engine made a cell a pill (one of a UDA's choices), and where its value is among the choices: a number,
+ * null for a value not among them (a grey pill), undefined for a cell that is no pill.
+ */
+export function pillPlace(look: CellLook | undefined): number | null | undefined {
+  for (const r of [...(look?.roles ?? [])].reverse()) {
+    if (!r.startsWith('choice.')) continue;
+    const n = r.slice('choice.'.length);
+    return n === 'other' ? null : Number(n);
+  }
+  return undefined;
+}
+
+/**
+ * The CSS classes a cell's roles are drawn with (spec 0042): this app's own look for them, where the taskrc gives no
+ * colour. `uda.priority.H` is `pri-h`, `urgency.crit` is `urg-crit`, `dim` and `multiline` are themselves.
+ */
+export function roleClasses(look: CellLook | undefined): string {
+  const out: string[] = [];
+  for (const r of look?.roles ?? []) {
+    if (r === 'dim' || r === 'multiline') out.push(r);
+    else if (r.startsWith('uda.priority.')) out.push(`pri-${r.slice('uda.priority.'.length).toLowerCase()}`);
+    else if (r.startsWith('urgency.')) out.push(`urg-${r.slice('urgency.'.length)}`);
+  }
+  return out.join(' ');
 }
 
 export function shortUuid(u: string): string {
@@ -125,12 +157,8 @@ export interface Table {
   empty: boolean[];
 }
 
-/**
- * What every cell of a table shows, and which columns are empty: the engine works them out (`tc_core::cells`), all in one
- * call. Without a `tz` the browser's zone applies, at each moment's own offset.
- */
-export function formatTable(columns: Column[], rows: Row[], ctx: Ctx): Table {
-  if (!rows.length || !columns.length) return { cells: rows.map(() => []), empty: columns.map(() => true) };
+/** What the engine is sent for a table's cells: its columns, and the context, as `tc_core::cells::Ctx` reads it. */
+function wireOf(columns: Column[], rows: Row[], ctx: Ctx) {
   const udas = Object.fromEntries(
     Object.entries(ctx.udas ?? {}).map(([k, u]) => [
       k,
@@ -148,8 +176,18 @@ export function formatTable(columns: Column[], rows: Row[], ctx: Ctx): Table {
     journal: ctx.journal,
     transformations: ctx.transformations,
     id_fallback: ctx.idFallback ?? false,
+    colors: ctx.colors ?? {},
   };
-  const cols = columns.map(({ name, format, kind }) => ({ name, format, kind }));
+  return { cols: columns.map(({ name, format, kind }) => ({ name, format, kind })), wire };
+}
+
+/**
+ * What every cell shows, and which columns are empty: the engine works them out (`tc_core::cells`), all in one
+ * call. Without a `tz` the browser's zone applies, at each moment's own offset.
+ */
+export function formatTable(columns: Column[], rows: Row[], ctx: Ctx): Table {
+  if (!rows.length || !columns.length) return { cells: rows.map(() => []), empty: columns.map(() => true) };
+  const { cols, wire } = wireOf(columns, rows, ctx);
   type Wire = Omit<Cell, 'segments'> & { segments?: string[] };
   const table = callHelper<{ cells: Wire[][]; empty: boolean[] }>('format_cells', cols, rows, wire);
   return {
@@ -158,6 +196,38 @@ export function formatTable(columns: Column[], rows: Row[], ctx: Ctx): Table {
       r.map((c) => (c.segments ? { ...c, segments: c.segments.map((text) => ({ text })) } : (c as Cell))),
     ),
   };
+}
+
+/**
+ * Which columns show nothing in any row (for `print.empty.columns`), without making every row's cells: what a table
+ * whose rows are made a few at a time ([formatRows]) leaves out.
+ */
+export function emptyColumns(columns: Column[], rows: Row[], ctx: Ctx): boolean[] {
+  if (!rows.length || !columns.length) return columns.map(() => true);
+  const { cols, wire } = wireOf(columns, rows, ctx);
+  return callHelper<boolean[]>('empty_columns', cols, rows, wire);
+}
+
+/** The rows a table has made, per table (its `ctx`), kept while its columns and settings stay the same. */
+const made = new WeakMap<Ctx, { columns: Column[]; cells: WeakMap<Row, Cell[]> }>();
+
+/**
+ * The cells of just the rows drawn (`rows`, a long report's first few hundred): each row is made once and kept, so
+ * drawing more makes only the new ones. A new `ctx` or new columns start again.
+ */
+export function formatRows(columns: Column[], rows: Row[], ctx: Ctx): Cell[][] {
+  let kept = made.get(ctx);
+  if (!kept || kept.columns !== columns) {
+    kept = { columns, cells: new WeakMap() };
+    made.set(ctx, kept);
+  }
+  const cells = kept.cells;
+  const missing = rows.filter((r) => !cells.has(r));
+  if (missing.length) {
+    const fresh = formatTable(columns, missing, ctx).cells;
+    missing.forEach((r, i) => cells.set(r, fresh[i]));
+  }
+  return rows.map((r) => cells.get(r) ?? []);
 }
 
 /** Just the cells of a table (see [formatTable]). */

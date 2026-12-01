@@ -3,6 +3,7 @@
 // basic sixteen are a soft palette that suits the page, the rest are the exact xterm colours, and a guard keeps
 // whatever is chosen readable on the page it lands on.
 
+import { pillPlace, type CellLook } from './format';
 import type { Resolved } from './types';
 
 /** The soft sixteen, light page then dark page: black red green yellow blue magenta cyan white, then bright. */
@@ -227,11 +228,27 @@ export function valueColors(
   dark: boolean,
 ): (string | undefined)[] {
   if (!field || !colors) return labels.map(() => undefined);
-  return labels.map((l) => {
-    const style = colors[`uda.${field}.${l.key || 'none'}`];
-    const index = style?.inverse ? (style.bg ?? style.fg) : (style?.fg ?? style?.bg);
-    return index == null ? undefined : readable(paletteHex(index, dark), PAGE[dark ? 'dark' : 'light'].bg, 1.8);
-  });
+  return labels.map((l) => hueOf(colors[`uda.${field}.${l.key || 'none'}`], dark));
+}
+
+/**
+ * A taskrc colour as the one hue a value takes (a pill, a chart's series): its foreground, else its background, the
+ * background when it is inverse; made readable on the page. Undefined for no colour.
+ */
+export function hueOf(style: Resolved | undefined, dark: boolean): string | undefined {
+  const index = style?.inverse ? (style.bg ?? style.fg) : (style?.fg ?? style?.bg);
+  return index == null ? undefined : readable(paletteHex(index, dark), PAGE[dark ? 'dark' : 'light'].bg, 1.8);
+}
+
+/**
+ * A pill's colour from the engine's look (spec 0042): the taskrc's colour for its value where the look carries one,
+ * else the default colour of its place among the choices (a chart's colour for it). Null for a value not among them,
+ * or a cell that is no pill: a grey pill.
+ */
+export function pillColor(l: CellLook | undefined, dark: boolean): string | null {
+  const place = pillPlace(l);
+  if (place == null) return null;
+  return hueOf(l?.style, dark) ?? defaultSeriesColor(place, dark);
 }
 
 /**

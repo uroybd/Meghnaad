@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { formatCells, projectSegments, rowClass, trimNumber, urgencyLevel, type Ctx } from './format';
+import {
+  emptyColumns,
+  formatCells,
+  formatRows,
+  formatTable,
+  pillPlace,
+  projectSegments,
+  roleClasses,
+  rowClass,
+  trimNumber,
+  urgencyLevel,
+  type Ctx,
+} from './format';
 import type { Column, Row } from './types';
 
 const NOW = 1_791_376_200; // 2026-10-07T12:30:00Z
@@ -149,5 +161,44 @@ describe('trimNumber', () => {
     expect(trimNumber(' -0.125000 ')).toBe('-0.125');
     expect(trimNumber('0.333333')).toBe('0.333333');
     for (const t of ['3', '100', '', '1e5', 'PT2H', 'v1.0']) expect(trimNumber(t)).toBe(t);
+  });
+});
+
+describe('the engine’s look (spec 0042)', () => {
+  it('maps a cell’s roles to this app’s classes, and finds a pill’s place', () => {
+    expect(roleClasses({ roles: ['uda.priority', 'uda.priority.H'] })).toBe('pri-h');
+    expect(roleClasses({ roles: ['urgency', 'urgency.crit'] })).toBe('urg-crit');
+    expect(roleClasses({ roles: ['dim'] })).toBe('dim');
+    expect(roleClasses(undefined)).toBe('');
+    expect(pillPlace({ roles: ['uda.size', 'uda.size.M', 'choice.2'] })).toBe(2);
+    expect(pillPlace({ roles: ['uda.size', 'uda.size.XL', 'choice.other'] })).toBeNull();
+    expect(pillPlace({ roles: ['dim'] })).toBeUndefined();
+  });
+
+  it('gives a priority cell its roles and the taskrc’s colour for it', () => {
+    const c = formatCells([col('priority')], [row({ priority: 'H' })], {
+      ...ctx,
+      colors: { 'uda.priority.H': { fg: 1, bold: true } },
+    })[0][0];
+    expect(c.look).toEqual({ roles: ['uda.priority', 'uda.priority.H'], style: { fg: 1, bold: true } });
+  });
+});
+
+describe('a table made a few rows at a time', () => {
+  const cols = [col('description'), col('project')];
+
+  it('makes each row once, and the same cells as the whole table', () => {
+    const rows = [row({ uuid: 'a', description: 'one' }), row({ uuid: 'b', description: 'two', project: 'Home' })];
+    const mine: Ctx = { ...ctx };
+    const first = formatRows(cols, rows.slice(0, 1), mine);
+    const both = formatRows(cols, rows, mine);
+    expect(both[0]).toBe(first[0]);
+    expect(both).toEqual(formatTable(cols, rows, mine).cells);
+  });
+
+  it('says which columns are empty in every row without making them', () => {
+    const rows = [row({ description: 'one' }), row({ description: 'two' })];
+    expect(emptyColumns(cols, rows, ctx)).toEqual([false, true]);
+    expect(emptyColumns(cols, rows, ctx)).toEqual(formatTable(cols, rows, ctx).empty);
   });
 });

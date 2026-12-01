@@ -1,7 +1,7 @@
 <script lang="ts">
   import { isOpen as isOpenStatus } from './iterative';
   import { css, look, rowVars } from './colors';
-  import { rowClass, type Cell } from './format';
+  import { pillPlace, roleClasses, rowClass, type Cell } from './format';
   import ReportCell from './ReportCell.svelte';
   import RowActions from './RowActions.svelte';
   import { scheme } from './scheme.svelte';
@@ -109,12 +109,12 @@
       {#each shown as { col, ci } (col.spec)}
         {@const c = cells[i][ci]}
         <td
-          class="{col.kind} {c.cls ?? ''} col-{col.name.replace(/\W+/g, '-')}{col.format ? ` fmt-${col.format}` : ''}"
-          class:blank={!c.text && !c.notes?.length}
+          class="{col.kind} {roleClasses(c.look)} col-{col.name.replace(/\W+/g, '-')}{col.format
+            ? ` fmt-${col.format}`
+            : ''}"
+          class:blank={c.empty}
           data-label={col.label}
-          style={col.name === 'priority' && row.priority
-            ? css(look(store.config?.colors?.[`uda.priority.${row.priority}`], scheme.dark))
-            : undefined}
+          style={c.look?.style && pillPlace(c.look) === undefined ? css(look(c.look.style, scheme.dark)) : undefined}
         >
           <ReportCell {col} {c} {row} {entry} {activeTags} {ontag} />
         </td>
