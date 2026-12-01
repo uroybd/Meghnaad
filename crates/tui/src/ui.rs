@@ -1442,11 +1442,17 @@ fn info_card(c: &crate::info::TaskCard, width: usize, ribbon: Option<Color>) -> 
     out
 }
 
+/// Whether the engine made the cell a pill (one of a UDA's choices).
+fn is_pill(c: &Cell) -> bool {
+    c.look.as_ref().and_then(tc_core::cells::Look::choice).is_some()
+}
+
 /// A cell's lines: its text, then its notes (annotations) under it, as Taskwarrior writes a description.
 fn lines(c: &Cell) -> Vec<Line<'static>> {
-    let style = match c.cls.as_deref() {
-        Some(cls) if cls.split(' ').any(|x| x == "dim") => Style::default().add_modifier(Modifier::DIM),
-        _ => Style::default(),
+    let style = if c.look.as_ref().is_some_and(|l| l.is("dim")) {
+        Style::default().add_modifier(Modifier::DIM)
+    } else {
+        Style::default()
     };
     // Markdown (a string UDA, or what a transformation made of a description) is drawn from the engine's tree.
     let mut out: Vec<Line<'static>> = match &c.blocks {
@@ -1563,7 +1569,7 @@ pub fn report_table(
                     let shown = c.label.as_deref().unwrap_or(&c.text);
                     let w = shown.lines().map(|l| l.chars().count()).max().unwrap_or(0);
                     // A pill is padded by a space each side.
-                    w + if c.choice.is_some() { 2 } else { 0 }
+                    w + if is_pill(c) { 2 } else { 0 }
                 })
                 .map(|w| if bar_of(j).is_some() { w + BAR as usize + 1 } else { w })
                 .chain(labels.get(j).map(|l| l.chars().count()))
@@ -1582,17 +1588,14 @@ pub fn report_table(
             .iter()
             .enumerate()
             .map(
-                |(j, c)| match (bar_of(j).and_then(|p| progress_line(&c.text, p)), c.choice) {
+                |(j, c)| match (bar_of(j).and_then(|p| progress_line(&c.text, p)), is_pill(c)) {
                     (Some(bar), _) => vec![bar],
-                    // One of a UDA's choices: a pill in the value's colour (spec 0034).
-                    (None, Some(at)) => {
-                        let name = r.names.get(j).map_or("", |n| n.split('.').next().unwrap_or(n));
-                        vec![Line::from(theme::pill(
-                            c.label.as_deref().unwrap_or(&c.text),
-                            theme::choice(name, &c.text, at, &app.cfg.settings),
-                        ))]
-                    }
-                    (None, None) => {
+                    // One of a UDA's choices: a pill in the value's colour (spec 0034), as the engine's look says.
+                    (None, true) => vec![Line::from(theme::pill(
+                        c.label.as_deref().unwrap_or(&c.text),
+                        theme::pill_style(c.look.as_ref()),
+                    ))],
+                    (None, false) => {
                         let mut out = lines(c);
                         // After the description, how the task repeats (`↻` recurring, `↪` iterative).
                         if r.names.get(j).is_some_and(|n| n == "description") {

@@ -346,6 +346,20 @@ pub const ROLES: &[&str] = &[
 ];
 
 impl Look {
+    /// Whether the cell is a pill (`choice.<n>` or `choice.other` among its roles), and if so its place among the
+    /// UDA's values: `Some(None)` for a value not among them.
+    pub fn choice(&self) -> Option<Option<usize>> {
+        self.roles.iter().rev().find_map(|r| match r.strip_prefix("choice.")? {
+            "other" => Some(None),
+            n => n.parse().ok().map(Some),
+        })
+    }
+
+    /// Whether `role` is one of its roles.
+    pub fn is(&self, role: &str) -> bool {
+        self.roles.iter().any(|r| r == role)
+    }
+
     /// The roles, and the taskrc's style for the last of them it sets.
     fn of(roles: Vec<String>, ctx: &Ctx) -> Look {
         let style = roles.iter().rev().find_map(|r| ctx.colors.get(r).copied());

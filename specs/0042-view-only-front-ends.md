@@ -258,9 +258,17 @@ to the same cells.
   its words was counted empty).
 - Departures: `segment.dot` dropped from the roles (the dots are drawn inside a project's parts, not a cell's style);
   `cells_ctx` waits for step 2c, where the web first needs it.
-- To decide in 2b–2d: Taskwarrior's defaults include `color.uda.priority.H/M/L` (`color255`, `color250`,
-  `color245`), so a priority cell always carries a style, and the rule "draw `style` where there is one" would draw
-  priority cells grey where each front end now draws its own priority colours.
+- Decided with uroybd: Taskwarrior's built-in colours count as the taskrc's (`color.uda.priority.H/M/L` are
+  `color255`, `color250`, `color245` by default), so a priority cell carries them, as the web already draws them.
+  "Taskwarrior default" stays the default theme (since `a5095c1f`, so rows match the real `task`); "Meghnaad", with
+  its own priority colours, is a choice in the picker.
 - Checks: format, lint, `cargo test` (1343), web tests (1074), `npm run check`, Kotlin `:shared:testDebugUnitTest`
   (513): all pass.
+
+**2026-12-01, step 2b built (the terminal draws from the look).** `Look::choice` (is it a pill, at which place) and
+`Look::is` in `tc_core::cells`. The terminal's table draws a pill with `theme::pill_style(look)`: the taskrc's colour
+(its foreground, else its background, or the background when inverse, as the web takes it; before, a background-only
+colour was ignored here), else its place's colour, grey for `choice.other` and under `mono`; and `dim` from the role.
+`theme::choice` stays for the task info and the Kanban cards until steps 3 and 4. Checks: format, lint, `cargo test`
+(1344).
 

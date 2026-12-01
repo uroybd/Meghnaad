@@ -489,6 +489,27 @@ pub fn choice(name: &str, value: &str, choice: i64, taskrc: &BTreeMap<String, St
     ground.fg(own.unwrap_or(place)).add_modifier(Modifier::BOLD)
 }
 
+/// A pill's colour from the engine's look (spec 0042): the taskrc's colour for its value where it gives one, else the
+/// colour of its place among the values (a chart's colour for it); grey for a value not among them, and for every pill
+/// with the `mono` theme. The taskrc's colour is its foreground, or its background where it has none (or is inverse),
+/// as the web app and the phone take it.
+pub fn pill_style(look: Option<&tc_core::cells::Look>) -> Style {
+    let ground = badge_value();
+    let Some(Some(place)) = look.and_then(tc_core::cells::Look::choice) else {
+        return ground.patch(dim());
+    };
+    if current().mono {
+        return ground.patch(dim());
+    }
+    let own = look
+        .and_then(|l| l.style)
+        .and_then(|s| if s.inverse { s.bg.or(s.fg) } else { s.fg.or(s.bg) })
+        .map(Color::Indexed);
+    ground
+        .fg(own.unwrap_or(CHOICES[place % CHOICES.len()]))
+        .add_modifier(Modifier::BOLD)
+}
+
 /// A value as a pill: padded, in `style`.
 pub fn pill(value: &str, style: Style) -> ratatui::text::Span<'static> {
     ratatui::text::Span::styled(format!(" {value} "), style)
@@ -552,6 +573,43 @@ impl<T: ratatui::style::Styled + Sized> Roles for T {}
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_pill_takes_its_colour_from_the_engines_look() {
+        use tc_core::cells::Look;
+        use tc_core::color::Resolved;
+        let look = |roles: &[&str], style: Option<Resolved>| Look {
+            roles: roles.iter().map(|r| (*r).to_owned()).collect(),
+            style,
+        };
+        let ground = badge_value();
+        // Its place among the values, where the taskrc gives it no colour.
+        let placed = look(&["uda.size", "uda.size.M", "choice.1"], None);
+        assert_eq!(
+            pill_style(Some(&placed)),
+            ground.fg(CHOICES[1]).add_modifier(Modifier::BOLD)
+        );
+        // The taskrc's colour wins: its foreground, or its background where it has only that.
+        let fg = Resolved {
+            fg: Some(3),
+            ..Resolved::default()
+        };
+        let bg = Resolved {
+            bg: Some(4),
+            ..Resolved::default()
+        };
+        for (style, want) in [(fg, 3), (bg, 4)] {
+            let own = look(&["uda.size", "uda.size.M", "choice.1"], Some(style));
+            assert_eq!(
+                pill_style(Some(&own)),
+                ground.fg(Color::Indexed(want)).add_modifier(Modifier::BOLD)
+            );
+        }
+        // Not among the values, or no pill at all: grey.
+        let other = look(&["uda.size", "uda.size.XL", "choice.other"], Some(fg));
+        assert_eq!(pill_style(Some(&other)), ground.patch(dim()));
+        assert_eq!(pill_style(None), ground.patch(dim()));
+    }
 
     fn theme(v: &Value, mode: Mode) -> (Theme, Vec<String>) {
         Theme::from_settings(v, None, &BTreeMap::new(), mode)
