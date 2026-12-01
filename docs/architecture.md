@@ -481,9 +481,11 @@ On the desktop the real `task` holds the tasks, and Meghnaad adds two programs a
 engine. Every read and change is a `task` command line: `_show` for the settings (read by `tc_core::taskrc`, so the helpers get the same `Config` the
 engine would), `<filter> export <report>` for a report, `_projects`, `_tags` and the pending tasks for completion, and
 every change captured (a quick action, a console line, `summary`, `calendar`, `burndown`) or run on the terminal itself
-when `task` would ask. It calls `tc-core` only where `task` has no command: completion, the add preview, report cells,
-the time log, keys and boards. Its task info (`info.rs`, `app/taskinfo.rs`) is its own, in tabs, built from `export`
-of the task and the tasks around it. Turning `export` into rows, chains, task commands, the Projects and Tags lists, the task form, review,
+when `task` would ask. It calls `tc-core` where `task` has no command: completion, the add preview, report cells,
+the time log, keys and boards; and, as spec 0042 makes every read-only component the engine's, it reads `export` with
+the engine (`tc_core::export::read`, `WorkingSet` for blocked and blocking) and colours a report's rows with
+`tc_core::color`, as the other front ends do. Its task info (`info.rs`, `app/taskinfo.rs`) is its own, in tabs, built from `export`
+of the task and the tasks around it. Chains, task commands, the Projects and Tags lists, the task form, review,
 reminders and the boards' glue are its own, ported from the web app and Android with their tests. Syncing is `task sync`
 run in the background, when the `sync` key of its `settings.json` says. It keeps that file in its config folder and never
 reaches the store itself. Its Export dialog (`app/export.rs`) and `meghnaad export` (`export.rs`, `task export` for scripts)
@@ -580,7 +582,8 @@ Nothing in the prelude or the host functions reaches a file or a real clock.
 
 Pure Rust with no I/O of its own, tested natively. Its hosts are the browser engine, the phone's library, the Node
 harness (`scripts/engine-cli.mjs`) and the tests. The Worker uses its settings, protocol and hooks code but runs no
-commands; the terminal app and `meghnaad-hook` use only its helpers and hooks.
+commands; `meghnaad-hook` uses only its hooks, and the terminal app its helpers and what makes a table (reading
+`export`, the cells, the colours).
 
 | Area | Modules | What they do |
 | --- | --- | --- |

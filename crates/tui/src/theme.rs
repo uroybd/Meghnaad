@@ -1,5 +1,5 @@
 //! The app's colours. What Taskwarrior has a colour for is drawn in `task`'s: a report's rows as its colour rules make
-//! them (asked of `task`, see `model::row_styles`), the column labels in `color.label` and `color.label.sort`, odd rows in
+//! them (the engine's `tc_core::color`, from the taskrc), the column labels in `color.label` and `color.label.sort`, odd rows in
 //! `color.alternate`, failures and warnings in `color.error` and `color.warning`. What it has none for (the accent, the
 //! pane that has the keys, borders, the row chosen) is the app's own: a light or a dark preset, in the colours the web
 //! app and the phone use, chosen by the terminal's background (`appearance`) unless `tui.theme` in `settings.json` names
@@ -181,7 +181,12 @@ fn style_with(spec: &str, full: bool) -> Result<Style, String> {
             rest.push(word);
         }
     }
-    let s = parse_style(&rest.join(" "))?;
+    Ok(out.patch(engine(parse_style(&rest.join(" "))?)))
+}
+
+/// A style of the engine's (`tc_core::color`, a taskrc colour as it reads one) as ratatui draws it.
+pub fn engine(s: tc_core::color::Style) -> Style {
+    let mut out = Style::new();
     if let Some(fg) = s.fg {
         out = out.fg(color(fg, false));
     }
@@ -197,7 +202,7 @@ fn style_with(spec: &str, full: bool) -> Result<Style, String> {
     if s.inverse {
         out = out.add_modifier(Modifier::REVERSED);
     }
-    Ok(out)
+    out
 }
 
 /// `style` with its colours taken out, its bold, underline and reverse kept.

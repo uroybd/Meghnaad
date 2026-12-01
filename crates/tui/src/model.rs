@@ -4,21 +4,17 @@
 //! `export` into the rows those take is this front end's, as the page and the phone each do their own.
 
 use chrono::{Local, NaiveDateTime, TimeZone};
-use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use tc_core::cells::{self, Cell, Col, Ctx, Row};
 use tc_core::complete::Vocab;
-use tc_core::taskrc::{self, Config, UdaType};
+use tc_core::dates::Clock;
+use tc_core::export::{self, Exported, WorkingSet};
+use tc_core::taskrc::{self, Config};
 use tc_core::transform::Rule;
 
 use crate::task::Task;
 
-/// The settings as `task` has them now (defaults, the taskrc and its includes), read by the engine's own reader. Sync
-/// and credential-like names are dropped by that reader, so nothing here holds them.
-///
-/// # Errors
-///
-/// `task` could not be run.
 /// What `task` runs with no command when the taskrc doesn't say (`default.command`'s default).
 pub const TASKWARRIOR_DEFAULT_COMMAND: &str = "next";
 
@@ -44,8 +40,16 @@ pub fn default_report(cfg: &Config) -> String {
     cfg.reports.keys().next().cloned().unwrap_or_default()
 }
 
+/// The settings as `task` has them now (defaults, the taskrc and its includes), read by the engine's own reader. Sync
+/// and credential-like names are dropped by that reader, so nothing here holds them.
+///
+/// # Errors
+///
+/// `task` could not be run.
+/// `task` says `color=off` to anything but a terminal, as here; with colour forced on it says the taskrc's own, which
+/// the colour rules read.
 pub fn load_config(task: &Task) -> Result<Config, String> {
-    Ok(taskrc::parse(&task.read(&["_show"])?).config)
+    Ok(taskrc::parse(&task.read(&["rc._forcecolor=on", "_show"])?).config)
 }
 
 /// Seconds since 1970 for a date as `export` writes it (`20261112T180000Z`).
@@ -63,29 +67,6 @@ pub fn local_offset(ts: i64) -> i32 {
         .map_or(0, |d| d.offset().local_minus_utc())
 }
 
-/// The date attributes of a task, as `export` writes them.
-const DATES: &[&str] = &["entry", "modified", "start", "end", "due", "wait", "scheduled", "until"];
-/// What a task has that is not a UDA.
-const CORE: &[&str] = &[
-    "id",
-    "uuid",
-    "status",
-    "description",
-    "project",
-    "priority",
-    "tags",
-    "annotations",
-    "depends",
-    "recur",
-    "parent",
-    "urgency",
-    "mask",
-    "imask",
-    "rtype",
-    "template",
-    "last",
-];
-
 /// A number as it is drawn: without the zeros a decimal ends in (`0.000000` and `0.0` are `0`, `2.500000` is `2.5`), as
 /// the web app's `trimNumber`. Anything but a plain decimal is left as it is.
 pub fn trim_number(text: &str) -> String {
@@ -97,92 +78,6 @@ pub fn trim_number(text: &str) -> String {
     }
 }
 
-/// A task of `export` as the row `tc_core::cells` reads.
-pub fn row(task: &Value, cfg: &Config, pending: &BTreeSet<String>, now: i64) -> Option<Row> {
-    let t = task.as_object()?;
-    let mut r = Map::new();
-    for key in [
-        "uuid",
-        "status",
-        "description",
-        "project",
-        "priority",
-        "recur",
-        "parent",
-        "urgency",
-    ] {
-        if let Some(v) = t.get(key) {
-            r.insert(key.into(), v.clone());
-        }
-    }
-    for key in DATES {
-        if let Some(ts) = t.get(*key).and_then(Value::as_str).and_then(parse_date) {
-            r.insert((*key).into(), json!(ts));
-        }
-    }
-    if let Some(id) = t.get("id").and_then(Value::as_u64).filter(|&id| id > 0) {
-        r.insert("id".into(), json!(id));
-    }
-    r.insert("tags".into(), t.get("tags").cloned().unwrap_or_else(|| json!([])));
-    let depends: Vec<String> = match t.get("depends") {
-        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-        Some(Value::String(s)) => s.split(',').map(str::to_owned).collect(),
-        _ => Vec::new(),
-    };
-    r.insert(
-        "pending_deps".into(),
-        json!(depends.iter().filter(|d| pending.contains(*d)).count()),
-    );
-    r.insert("depends".into(), json!(depends));
-    let notes: Vec<Value> = t
-        .get("annotations")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .map(|n| {
-                    json!({
-                        "entry": n.get("entry").and_then(Value::as_str).and_then(parse_date).unwrap_or(0),
-                        "text": n.get("description").and_then(Value::as_str).unwrap_or(""),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    r.insert("annotations".into(), json!(notes));
-    let wait = t.get("wait").and_then(Value::as_str).and_then(parse_date);
-    let waiting = t.get("status").and_then(Value::as_str) == Some("waiting") || wait.is_some_and(|w| w > now);
-    r.insert("waiting".into(), json!(waiting));
-    // Everything else is a UDA (or an orphan): text, and a date as seconds, which is what a cell of type date reads.
-    let mut extra = BTreeMap::new();
-    for (key, v) in t {
-        if CORE.contains(&key.as_str()) || DATES.contains(&key.as_str()) {
-            continue;
-        }
-        let text = match v {
-            Value::String(s) => match cfg.udas.get(key).map(|u| u.ty) {
-                Some(UdaType::Date) => parse_date(s).map_or_else(|| s.clone(), |ts| ts.to_string()),
-                _ => s.clone(),
-            },
-            Value::Null => continue,
-            // A number as it is drawn: `task export` writes what `import` stored (`0.000000`), read here as `0.0`.
-            Value::Number(n) => trim_number(&n.to_string()),
-            other => other.to_string(),
-        };
-        extra.insert(key.clone(), text);
-    }
-    r.insert("extra".into(), json!(extra));
-    serde_json::from_value(Value::Object(r)).ok()
-}
-
-/// A `dateformat*` setting, falling back to `dateformat` as Taskwarrior does.
-fn pattern(cfg: &Config, key: &str) -> Value {
-    let get = |k: &str| cfg.settings.get(k).filter(|v| !v.is_empty()).cloned();
-    let p = get(key).or_else(|| get("dateformat")).unwrap_or_else(|| "Y-M-D".into());
-    json!({ "pattern": p, "weekstart": u8::from(cfg.week_starts_monday()) })
-}
-
-/// What a cell needs besides the task, with the local zone's offset at each moment the rows hold (it changes with
-/// summer time).
 /// How `settings.json`'s `appearance` says cells are drawn: the field transformations, and whether a task with no ID
 /// shows its short uuid (`idFallback`) rather than `-`.
 #[derive(Debug, Default, Clone, Copy)]
@@ -191,47 +86,40 @@ pub struct Look<'a> {
     pub id_fallback: bool,
 }
 
-pub fn ctx(cfg: &Config, moments: impl Iterator<Item = i64>, now: i64, look: Look<'_>) -> Option<Ctx> {
+/// What a cell needs besides the task (the engine's `Ctx::of`), with the local zone's offset at each moment the rows
+/// hold (it changes with summer time).
+pub fn ctx(cfg: &Config, moments: impl Iterator<Item = i64>, now: i64, look: Look<'_>) -> Ctx {
     let mut at: BTreeSet<i64> = moments.collect();
     at.insert(now);
     let offsets: Vec<(i64, i32)> = at.into_iter().map(|t| (t, local_offset(t))).collect();
-    let udas: BTreeMap<&String, Value> = cfg
-        .udas
-        .iter()
-        .map(|(name, u)| {
-            (
-                name,
-                json!({ "type": u.ty, "indicator": u.indicator, "values": u.values }),
-            )
-        })
-        .collect();
-    let journal = cfg
-        .journal()
-        .map(|(start, stop)| json!({ "start": start, "stop": stop }));
-    serde_json::from_value(json!({
-        "now": now,
-        "tz": local_offset(now),
-        "offsets": offsets,
-        "udas": udas,
-        "dates": { "report": pattern(cfg, "dateformat.report"), "annotation": pattern(cfg, "dateformat.annotation") },
-        "recur_indicator": cfg.settings.get("recurrence.indicator"),
-        "indicators": {
-            "active": cfg.indicator("active.indicator"),
-            "tag": cfg.indicator("tag.indicator"),
-            "dependency": cfg.indicator("dependency.indicator"),
-        },
-        "journal": journal,
-        // Each rule whole, as settings.json keeps it (its kind and what that kind takes), with the tasks its condition matched.
-        "transformations": look.rules.iter().map(|r| {
-            let mut rule = r.to_json();
-            if let Some(o) = rule.as_object_mut() {
-                o.insert("tasks".into(), json!(r.tasks));
-            }
-            rule
-        }).collect::<Vec<_>>(),
-        "id_fallback": look.id_fallback,
-    }))
-    .ok()
+    Ctx::of(cfg, look.rules, look.id_fallback, now, local_offset(now), offsets)
+}
+
+/// The engine's clock at `now`, in the local zone and the taskrc's week.
+pub fn clock(cfg: &Config, now: i64) -> Clock {
+    let mut clock = Clock::utc(now);
+    clock.tz_offset = local_offset(now);
+    clock.week_starts_monday = cfg.week_starts_monday();
+    clock
+}
+
+/// The tasks `task` numbers, read by the engine: what decides which tasks are blocked and blocking.
+///
+/// # Errors
+///
+/// `task` could not be run, or what it wrote was not JSON.
+pub fn working_set(task: &Task, cfg: &Config) -> Result<WorkingSet, String> {
+    let text = task.read(&[
+        "(",
+        "status:pending",
+        "or",
+        "status:waiting",
+        "or",
+        "status:recurring",
+        ")",
+        "export",
+    ])?;
+    Ok(WorkingSet::of(&export::read(&text, cfg)?))
 }
 
 /// Each rule with a condition given the tasks it matches (spec 0030): `task ( <condition> ) _uuids`, once per rule,
@@ -316,7 +204,7 @@ pub struct Report {
     pub names: Vec<String>,
     /// Where each column is in the sort, and whether it sorts descending (its label is drawn in `color.label.sort`).
     pub sorted: Vec<Option<(usize, bool)>>,
-    /// Each row's colour, as `task`'s colour rules make it (`row_styles`), without the alternate shading.
+    /// Each row's colour, as the taskrc's colour rules make it (`tc_core::color`), without the alternate shading.
     pub styles: Vec<ratatui::style::Style>,
     pub uuids: Vec<String>,
     pub ids: Vec<Option<u64>>,
@@ -369,10 +257,15 @@ pub fn report(
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let tasks: Vec<Value> =
         serde_json::from_str(&task.read(&args)?).map_err(|e| format!("export was not JSON: {e}"))?;
-    let pending: BTreeSet<String> = task.lines(&["+PENDING", "_uuids"])?.into_iter().collect();
+    let working = working_set(task, cfg)?;
+    let clock = clock(cfg, now);
+    let mut read: Vec<Exported> = tasks.iter().map(|t| export::task(t, cfg)).collect::<Result<_, _>>()?;
+    for t in &mut read {
+        working.link(t);
+    }
     let (cols, mut labels) = columns(cfg, name);
-    let rows: Vec<Row> = tasks.iter().filter_map(|t| row(t, cfg, &pending, now)).collect();
-    let ctx = ctx(cfg, tasks.iter().flat_map(moments), now, look).unwrap_or_default();
+    let rows: Vec<Row> = read.iter().map(|t| working.row(t, &clock)).collect();
+    let ctx = ctx(cfg, tasks.iter().flat_map(moments), now, look);
     let table = cells::format(&cols, &rows, &ctx);
     // Taskwarrior leaves out a column with nothing in it unless `print.empty.columns` is on.
     let keep: Vec<bool> = table.empty.iter().map(|e| !e || cfg.print_empty_columns()).collect();
@@ -387,17 +280,21 @@ pub fn report(
         .collect();
     let names: Vec<String> = cols.iter().map(|c| c.name.clone()).collect();
     let heads = group_heads(cfg, &tasks, &rows, &cols, &labels, &keys, &ctx);
-    let colours = row_styles(task, name, filter);
+    // Each row's colour from the taskrc's colour rules, as the engine colours its own rows.
+    let rules = tc_core::color::Rules::from_config(cfg);
     Ok(Report {
         name: name.to_owned(),
         labels: pick(labels, &keep),
         names: pick(names, &keep),
         sorted: pick(sorted, &keep),
-        styles: tasks
+        styles: read
             .iter()
             .map(|t| {
-                let uuid = t.get("uuid").and_then(Value::as_str).unwrap_or("");
-                colours.get(uuid).copied().unwrap_or_default()
+                rules
+                    .as_ref()
+                    .and_then(|r| r.style_for(&t.facts, cfg, &clock))
+                    .map(crate::theme::engine)
+                    .unwrap_or_default()
             })
             .collect(),
         uuids: tasks
@@ -479,37 +376,6 @@ pub fn context_filter(cfg: &Config, report: &str) -> Vec<String> {
     out
 }
 
-/// Each task's colour in the report, as `task` itself colours it: the report run with its columns swapped for `uuid`
-/// and colour forced on, so each line is a uuid in that row's colour, worked out by Taskwarrior's own rules
-/// (`rule.precedence.color`, `color.due`, `color.tag.X`, an included theme, `nocolor`, …). The alternate shading is
-/// left out, for the page to draw as it is set to. None where `task` could not say.
-pub fn row_styles(task: &Task, name: &str, filter: &[String]) -> BTreeMap<String, ratatui::style::Style> {
-    let mut args: Vec<String> = vec![
-        "rc._forcecolor=on".into(),
-        "rc.color=on".into(),
-        "rc.detection=off".into(),
-        "rc.verbose=nothing".into(),
-        "rc.defaultwidth=200".into(),
-        // `limit:page` counts lines of the screen: none are left out here.
-        "rc.defaultheight=100000".into(),
-        "rc.color.alternate=".into(),
-        format!("rc.report.{name}.columns=uuid"),
-        format!("rc.report.{name}.labels=UUID"),
-    ];
-    args.extend(filter.iter().cloned());
-    args.push(name.to_owned());
-    let Ok(out) = task.capture(&args) else {
-        return BTreeMap::new();
-    };
-    crate::ansi::lines_as_task(&out.stdout)
-        .into_iter()
-        .filter_map(|line| {
-            let span = line.spans.iter().find(|s| s.content.trim().len() == 36)?;
-            Some((span.content.trim().to_owned(), span.style))
-        })
-        .collect()
-}
-
 /// The items of `v` whose column is kept.
 fn pick<T>(v: Vec<T>, keep: &[bool]) -> Vec<T> {
     v.into_iter().zip(keep).filter(|(_, k)| **k).map(|(x, _)| x).collect()
@@ -589,6 +455,19 @@ mod tests {
         taskrc::parse(text).config
     }
 
+    const U: &str = "00000000-0000-4000-8000-000000000000";
+    const U1: &str = "00000001-0000-4000-8000-000000000000";
+    const U2: &str = "00000002-0000-4000-8000-000000000000";
+    const U9: &str = "00000009-0000-4000-8000-000000000000";
+
+    /// A task of `export` as the row the cells are made from, with the working set `working` (also as `export`).
+    fn row(t: &Value, c: &Config, working: &[Value]) -> Row {
+        let set = WorkingSet::of(&working.iter().map(|w| export::task(w, c).unwrap()).collect::<Vec<_>>());
+        let mut e = export::task(t, c).unwrap();
+        set.link(&mut e);
+        set.row(&e, &clock(c, NOW))
+    }
+
     #[test]
     fn dates_are_read_as_export_writes_them() {
         assert_eq!(parse_date("20261007T123000Z"), Some(NOW));
@@ -599,17 +478,16 @@ mod tests {
     fn a_task_of_export_becomes_the_row_cells_read() {
         let c = cfg("uda.estimate.type=numeric\nuda.when.type=date\n");
         let t = json!({
-            "id": 2, "uuid": "u2", "status": "pending", "description": "two", "project": "Home",
-            "due": "20261008T123000Z", "tags": ["x"], "depends": ["u1", "u9"], "estimate": 3, "when": "20261007T123000Z",
+            "id": 2, "uuid": U2, "status": "pending", "description": "two", "project": "Home",
+            "due": "20261008T123000Z", "tags": ["x"], "depends": [U1, U9], "estimate": 3, "when": "20261007T123000Z",
             "annotations": [{ "entry": "20261007T123000Z", "description": "note" }], "urgency": 4.5,
         });
-        let pending: BTreeSet<String> = ["u1".to_owned()].into();
-        let r = row(&t, &c, &pending, NOW).unwrap();
+        let r = row(&t, &c, &[json!({ "id": 1, "uuid": U1, "status": "pending" })]);
         let (cols, _) = columns(
             &cfg("report.x.columns=id,project,due.relative,depends.indicator,estimate,when\n"),
             "x",
         );
-        let ctx = ctx(&c, [NOW + 86_400].into_iter(), NOW, Look::default()).unwrap();
+        let ctx = ctx(&c, [NOW + 86_400].into_iter(), NOW, Look::default());
         let table = cells::format(&cols, &[r], &ctx);
         let texts: Vec<&str> = table.cells[0].iter().map(|c| c.text.as_str()).collect();
         assert_eq!(texts[0], "2");
@@ -634,8 +512,8 @@ mod tests {
 
     #[test]
     fn the_transformations_reach_the_cells() {
-        let t = json!({ "id": 1, "uuid": "u", "status": "pending", "description": "fix BOR-7" });
-        let r = row(&t, &Config::default(), &BTreeSet::new(), NOW).unwrap();
+        let t = json!({ "id": 1, "uuid": U, "status": "pending", "description": "fix BOR-7" });
+        let r = row(&t, &Config::default(), &[]);
         let (cols, _) = columns(&cfg("report.x.columns=id,description\n"), "x");
         let rules = [Rule {
             pattern: r"\b(BOR-\d+)\b".into(),
@@ -654,8 +532,7 @@ mod tests {
                     rules: &rules,
                     id_fallback: false,
                 },
-            )
-            .unwrap(),
+            ),
         );
         assert_eq!(table.cells[0][1].text, "fix BOR-7");
         assert!(table.cells[0][1].blocks.is_some());
@@ -666,8 +543,8 @@ mod tests {
         // A UDA with values, as `progressState` is: its pill says the value as a case rule writes it.
         let config =
             cfg("uda.stage.type=string\nuda.stage.values=in_progress,product_review\nreport.x.columns=id,stage\n");
-        let t = json!({ "id": 1, "uuid": "u", "status": "pending", "description": "d", "stage": "product_review" });
-        let r = row(&t, &config, &BTreeSet::new(), NOW).unwrap();
+        let t = json!({ "id": 1, "uuid": U, "status": "pending", "description": "d", "stage": "product_review" });
+        let r = row(&t, &config, &[]);
         let (cols, _) = columns(&config, "x");
         let rules = [
             Rule {
@@ -688,15 +565,15 @@ mod tests {
             rules: &rules,
             id_fallback: false,
         };
-        let table = cells::format(&cols, &[r], &ctx(&config, std::iter::empty(), NOW, look).unwrap());
+        let table = cells::format(&cols, &[r], &ctx(&config, std::iter::empty(), NOW, look));
         assert_eq!(table.cells[0][1].text, "product_review");
         assert_eq!(table.cells[0][1].label.as_deref(), Some("Now: Product Review"));
     }
 
     #[test]
     fn a_finished_task_has_no_id() {
-        let t = json!({ "id": 0, "uuid": "u", "status": "pending", "description": "d", "wait": "20261008T000000Z" });
-        let r = row(&t, &Config::default(), &BTreeSet::new(), NOW).unwrap();
+        let t = json!({ "id": 0, "uuid": U, "status": "pending", "description": "d", "wait": "20261008T000000Z" });
+        let r = row(&t, &Config::default(), &[]);
         let (cols, _) = columns(&cfg("report.x.columns=id,description\n"), "x");
         let table = |id_fallback| {
             let look = Look {
@@ -706,13 +583,13 @@ mod tests {
             cells::format(
                 &cols,
                 std::slice::from_ref(&r),
-                &ctx(&Config::default(), std::iter::empty(), NOW, look).unwrap(),
+                &ctx(&Config::default(), std::iter::empty(), NOW, look),
             )
         };
         // No id: `task`'s `-`, or with `appearance.idFallback` the short uuid; the uuid to copy either way.
         assert_eq!(table(false).cells[0][0].text, "-");
-        assert_eq!(table(true).cells[0][0].text, "u");
-        assert_eq!(table(false).cells[0][0].uuid.as_deref(), Some("u"));
+        assert_eq!(table(true).cells[0][0].text, "00000000");
+        assert_eq!(table(false).cells[0][0].uuid.as_deref(), Some(U));
     }
 
     #[test]

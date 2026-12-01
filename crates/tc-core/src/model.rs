@@ -98,7 +98,7 @@ const CORE: &[&str] = &[
     "tags",
 ];
 
-fn is_core_key(k: &str) -> bool {
+pub(crate) fn is_core_key(k: &str) -> bool {
     CORE.contains(&k) || k.starts_with("tag_") || k.starts_with("annotation_") || k.starts_with("dep_")
 }
 

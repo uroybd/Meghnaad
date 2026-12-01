@@ -54,7 +54,7 @@ pub struct ImportOut {
 }
 
 /// The tasks of a file: one object, an array of them, or one object to a line (the oldest form).
-fn read(text: &str) -> Result<Vec<Map<String, Value>>, String> {
+pub(crate) fn read(text: &str) -> Result<Vec<Map<String, Value>>, String> {
     let text = text.trim_start_matches('\u{feff}').trim();
     if text.is_empty() {
         return Ok(Vec::new());

@@ -47,7 +47,8 @@ web/                Svelte 5. src/engine/ (engine.worker.ts, client.svelte.ts, p
 app/                Kotlin + Compose. shared/commonMain (Store.kt, Sync.kt, screens; ports of web/src/lib with tests),
                     jvmCommonMain/NativeEngine.kt (JNI names: keep package me.utsob.meghnaad), androidMain (AndroidVault
                     = Keystore), androidApp (MainActivity, ReminderReceiver, widgets/, SyncWorker). desktopApp = preview.
-crates/tui          meghnaad (crate meghnaad-tui), ratatui. Backend = real `task` 3.6.0, 3.5 also works (task.rs); tc-core for helpers only.
+crates/tui          meghnaad (crate meghnaad-tui), ratatui. Backend = real `task` 3.6.0, 3.5 also works (task.rs); tc-core for helpers
+                    and tables (export::read, cells, color: spec 0042).
                     app/{mod,actions,menus,prompt,sort,keyhelp,settings_page,settings_form,taskinfo,tests}.rs,
                     settingsui.rs (Settings' pages, drawn as the map's controls), info.rs; settings.json in
                     $MEGHNAAD_CONFIG_DIR or ~/.config/meghnaad; sync = background `task sync`. Never reaches the bucket.
@@ -277,8 +278,8 @@ with its tests. `./gradlew :desktopApp:hotRun --auto` (see `app/README.md`) open
 
 `crates/tui` (the program `meghnaad`, the crate `meghnaad-tui`; ratatui) is a front end whose backend is the real
 `task` 3.6.0 (or 3.5), not the engine: every read and change is a `task` command line (`_show`, `<filter> export <report>`, `_projects`, …) on the desktop's own data. It
-links `tc-core` only for helpers `task` has no command for (completion, the add preview, report cells) and adds nothing to
-`tc-core` for itself; its glue (export to rows, chains, task commands, the Projects and Tags lists, the task form,
+links `tc-core` for helpers `task` has no command for (completion, the add preview, report cells) and for what a table
+shows (`tc_core::export::read` reads `export`, `tc_core::color` colours the rows: spec 0042); its glue (chains, task commands, the Projects and Tags lists, the task form,
 review, reminders, and boards' glue from Android's `Boards.kt`, drawn with ratatui's charts) lives in the crate, ported with the web app's tests. Syncing is `task sync` run in the background, when
 the `sync` key of its `settings.json` says. It never reaches the bucket: `settings.json` is read and written in
 place in `$MEGHNAAD_CONFIG_DIR` (else `~/.config/meghnaad`) and nothing else there is touched. Its tests that run `task` use a scratch `TASKRC` and `TASKDATA` and skip where `task` 3.6.0 is missing.

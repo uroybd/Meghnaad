@@ -58,6 +58,49 @@ pub struct Row {
     pending_deps: u32,
 }
 
+impl Row {
+    /// The row of a task the engine knows (`facts`), with what a table adds: its urgency, its number in the working
+    /// set, whether it is waiting, and how many of its dependencies are still in the working set.
+    pub fn of(f: &crate::model::Facts, urgency: f64, id: Option<u32>, waiting: bool, pending_deps: u32) -> Row {
+        let uuid = |u: &uuid::Uuid| u.to_string();
+        Row {
+            uuid: uuid(&f.uuid),
+            status: f.status.clone(),
+            description: f.description.clone(),
+            project: f.project.clone(),
+            priority: f.priority.clone(),
+            tags: f.tags.iter().cloned().collect(),
+            annotations: f
+                .annotations
+                .iter()
+                .map(|n| Note {
+                    entry: n.entry,
+                    text: n.text.clone(),
+                })
+                .collect(),
+            entry: f.entry,
+            modified: f.modified,
+            start: f.start,
+            end: f.end,
+            due: f.due,
+            wait: f.wait,
+            scheduled: f.scheduled,
+            until: f.until,
+            depends: f.depends.iter().map(uuid).collect(),
+            recur: f.recur.clone(),
+            parent: f.parent.as_ref().map(uuid),
+            iter: f.iter.clone(),
+            iter_type: f.iter_type.clone(),
+            iter_count: f.iter_count.clone(),
+            extra: f.extra.clone(),
+            urgency,
+            id,
+            waiting,
+            pending_deps,
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 pub struct Pattern {
     pattern: String,
@@ -128,6 +171,65 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// The context a table's cells are made in, from the taskrc as parsed and `settings.json`'s appearance (its
+    /// transformations, each with the tasks its condition matched, and `idFallback`). `tz` is the offset at `now`;
+    /// `offsets` the offsets in force from each moment the rows hold (as [`Ctx::offsets`] says), empty for `tz` always.
+    pub fn of(
+        cfg: &crate::taskrc::Config,
+        transformations: &[Rule],
+        id_fallback: bool,
+        now: i64,
+        tz: i32,
+        offsets: Vec<(i64, i32)>,
+    ) -> Ctx {
+        use crate::taskrc::UdaType;
+        // A `dateformat.*` setting, falling back to `dateformat` as Taskwarrior does.
+        let pattern = |key: &str| {
+            let get = |k: &str| cfg.settings.get(k).filter(|v| !v.is_empty()).cloned();
+            Some(Pattern {
+                pattern: get(key).or_else(|| get("dateformat")).unwrap_or_else(|| "Y-M-D".into()),
+                weekstart: u8::from(cfg.week_starts_monday()),
+            })
+        };
+        Ctx {
+            now,
+            tz,
+            offsets,
+            udas: cfg
+                .udas
+                .iter()
+                .map(|(name, u)| {
+                    let kind = match u.ty {
+                        UdaType::String => "string",
+                        UdaType::Numeric => "numeric",
+                        UdaType::Date => "date",
+                        UdaType::Duration => "duration",
+                        UdaType::Uuid => "uuid",
+                    };
+                    let uda = Uda {
+                        kind: kind.into(),
+                        indicator: u.indicator.clone(),
+                        values: u.values.clone(),
+                    };
+                    (name.clone(), uda)
+                })
+                .collect(),
+            dates: Dates {
+                report: pattern("dateformat.report"),
+                annotation: pattern("dateformat.annotation"),
+            },
+            recur_indicator: cfg.settings.get("recurrence.indicator").cloned(),
+            indicators: Indicators {
+                active: Some(cfg.indicator("active.indicator")),
+                tag: Some(cfg.indicator("tag.indicator")),
+                dependency: Some(cfg.indicator("dependency.indicator")),
+            },
+            journal: cfg.journal().map(|(start, stop)| Journal { start, stop }),
+            transformations: transformations.to_vec(),
+            id_fallback,
+        }
+    }
+
     fn zone(&self, ts: i64) -> i32 {
         match self.offsets.partition_point(|(from, _)| *from <= ts) {
             0 => self.offsets.first().map_or(self.tz, |(_, o)| *o),
