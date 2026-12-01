@@ -37,6 +37,8 @@ git grep -nE 'static .*(Mutex|RwLock|OnceLock)|thread_local!' -- 'crates/*/src/*
 # the same in the web app and the phone: errors swallowed, types escaped, nulls forced
 git grep -nE 'catch *(\([^)]*\))? *\{ *\}|\.catch\(\(\) *=> *(\{ *\}|undefined|null)\)|as any|: any\b|@ts-(ignore|expect-error)' -- web/src ':!*.test.ts'
 git grep -nE 'runCatching|getOrNull\(\)|getOrDefault|catch *\([^)]*\) *\{ *\}|!!' -- 'app/*/src/*Main*'
+# taskrc knowledge hard-coded: constant lists of values and fallback names (report, UDA values) to check against the taskrc
+git grep -nE "(const|val) [A-Z_]+(: \[[^]]*\])? *= *(\[|listOf\()['\"]|\?\? *'(next|list)'|\?: *\"(next|list)\"|unwrap_or_else\(\|\| \"(next|list)\"" -- web/src app crates/tui/src ':!*.test.ts' ':!*Test.kt'
 # the same small rule written twice (classifiers, parsers): twins by name across tc-core and the ports
 for n in $(git grep -hoE 'fn [a-z_]+' -- crates/tc-core/src | sed 's/fn //' | sort -u); do
   c=$(echo "$n" | perl -pe 's/_(.)/\U$1/g'); git grep -qE "function $c\b|fun $c\b" -- web/src app && echo "$n"
@@ -100,6 +102,12 @@ For the reasoning and good/bad examples, read the matching rule of the `rust-ski
 - A function over ~150 lines that mixes deciding with drawing or with I/O; nesting a guard clause (`let … else`) would
   flatten. A flat `match` table (`helpers::dispatch`) is not this.
 - `bool` flags or string modes that are really an enum. [`type-no-stringly`, `api-newtype-safety`]
+
+**Taskrc knowledge** (every front end, not only Rust)
+- A value the taskrc decides, written into the code: a UDA's values, a report name, a priority list, a setting's
+  value, checked or suggested against a constant instead of read from the taskrc (and from what settings.json actually
+  uses). A constant is fine only as the fallback when the taskrc has nothing, and its comment says so. The Kanban
+  check against a fixed `inprogress,review` (fixed 2026-12-01: `usedValues`) is the example.
 
 **Async**
 - A `std::sync::Mutex` guard held across `.await`; blocking I/O in an `async fn`. [`anti-lock-across-await`,
