@@ -2,6 +2,8 @@ package me.utsob.meghnaad.app
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -40,7 +42,36 @@ data class Cell(
     val choice: Int? = null,
     /** A choice's words as the user's transformations have them, when a rule changed them: what its pill says. */
     val label: String? = null,
+    /** The value stored, where it is not what [text] shows (a date's seconds, a choice's value under its words). */
+    val value: String? = null,
+    /** The cell shows nothing. */
+    val empty: Boolean = false,
+    /** How it is styled (spec 0042): the taskrc's [CellLook.style] where there is one, else this app's look for its roles. */
+    val look: CellLook? = null,
 )
+
+/** How a cell is styled, as the engine gives it: what it is, most particular last, and the taskrc's own style for it. */
+@Serializable
+data class CellLook(val roles: List<String> = emptyList(), val style: Resolved? = null)
+
+/**
+ * Whether the engine made a cell a pill (one of a UDA's choices), and where its value is among the choices: its place,
+ * -1 for a value not among them (a grey pill), null for a cell that is no pill (web/src/lib/format.ts, `pillPlace`).
+ */
+fun CellLook?.pillPlace(): Int? {
+    for (r in this?.roles.orEmpty().asReversed()) {
+        val n = r.removePrefix("choice.")
+        if (n == r) continue
+        return if (n == "other") -1 else n.toIntOrNull()
+    }
+    return null
+}
+
+/** Whether [role] is one of the look's roles. */
+fun CellLook?.has(role: String): Boolean = this?.roles?.contains(role) == true
+
+/** The last of the look's roles that starts with [prefix], without it (`uda.priority.` gives `H`). */
+fun CellLook?.after(prefix: String): String? = this?.roles?.lastOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
 
 enum class UrgencyLevel { Low, Mid, High, Crit }
 
@@ -78,6 +109,8 @@ data class Ctx(
     val transformations: List<Transformation> = emptyList(),
     /** `appearance.idFallback`: a task with no ID shows its short uuid, dimmed, rather than `-`. */
     val idFallback: Boolean = false,
+    /** The taskrc's colours in force (the config's `colors`): what a cell's [CellLook.style] is taken from. */
+    val colors: Map<String, Resolved> = emptyMap(),
 )
 
 fun shortUuid(u: String): String = u.take(8)
@@ -137,6 +170,7 @@ private fun Ctx.json(rows: List<Row>): JsonObject = buildJsonObject {
     put("journal", journal?.let { buildJsonObject { put("start", it.start); put("stop", it.stop) } } ?: JsonNull)
     put("transformations", transformationsJson(transformations))
     put("id_fallback", JsonPrimitive(idFallback))
+    put("colors", engineJson.encodeToJsonElement(MapSerializer(String.serializer(), Resolved.serializer()), colors))
 }
 
 /** The cells of a table, and which of its columns have nothing in them. */
@@ -151,48 +185,82 @@ class Table(
 /** What every cell of a table shows, and which columns are empty: the engine works them out, all in one call. */
 fun formatTable(columns: List<Column>, rows: List<Row>, ctx: Ctx): Table {
     if (rows.isEmpty() || columns.isEmpty()) return Table(rows.map { emptyList() }, columns.map { true })
-    val cols = buildJsonArray {
-        columns.forEach { c -> add(buildJsonObject { put("name", c.name); put("format", c.format); put("kind", c.kind) }) }
-    }
     val rowsJson = engineJson.encodeToJsonElement(ListSerializer(Row.serializer()), rows)
-    return engineJson.decodeFromJsonElement(Table.serializer(), callHelper("format_cells", cols, rowsJson, ctx.json(rows)))
+    return engineJson.decodeFromJsonElement(Table.serializer(), callHelper("format_cells", colsJson(columns), rowsJson, ctx.json(rows)))
+}
+
+private fun colsJson(columns: List<Column>) = buildJsonArray {
+    columns.forEach { c -> add(buildJsonObject { put("name", c.name); put("format", c.format); put("kind", c.kind) }) }
+}
+
+/**
+ * Which columns show nothing in any row (for `print.empty.columns`), without making every row's cells: the engine's
+ * `empty_columns`, for a table whose rows are made a few at a time ([rowCells]).
+ */
+fun emptyColumns(columns: List<Column>, rows: List<Row>, ctx: Ctx): List<Boolean> {
+    if (rows.isEmpty() || columns.isEmpty()) return columns.map { true }
+    val rowsJson = engineJson.encodeToJsonElement(ListSerializer(Row.serializer()), rows)
+    return engineJson.decodeFromJsonElement(
+        ListSerializer(Boolean.serializer()),
+        callHelper("empty_columns", colsJson(columns), rowsJson, ctx.json(rows)),
+    )
 }
 
 /** Just the cells of a table (see [formatTable]). */
 fun formatCells(columns: List<Column>, rows: List<Row>, ctx: Ctx): List<List<Cell>> = formatTable(columns, rows, ctx).cells
 
-private class Kept(val result: ReportResult, val ctx: Ctx, val table: Table)
+/** How many rows are made at once: a screen's worth and more, so scrolling crosses into the engine now and then. */
+const val CHUNK = 100
 
-private val kept = ArrayDeque<Kept>()
-
-/**
- * The cells of a report's table. A table is drawn again and again as the screen scrolls and changes, so the last few are
- * kept by the result they were made from (and the settings they were made with): one crossing into the engine per result.
- */
-fun tableOf(result: ReportResult, ctx: Ctx): Table {
-    kept.firstOrNull { it.result === result && it.ctx == ctx }?.let { return it.table }
-    val table = formatTable(result.columns, result.rows, ctx)
-    kept.addFirst(Kept(result, ctx, table))
-    while (kept.size > 6) kept.removeLast()
-    return table
+/** The rows of a report made so far, by their place, and its empty columns once asked. */
+private class Made(val result: ReportResult, val ctx: Ctx) {
+    val rows = HashMap<Int, List<Cell>>()
+    var empty: List<Boolean>? = null
 }
 
-fun cellsOf(result: ReportResult, ctx: Ctx): List<List<Cell>> = tableOf(result, ctx).cells
+private val made = ArrayDeque<Made>()
+
+/** What has been made of [result] with [ctx]: the last few reports are kept, as a screen is drawn again and again. */
+private fun madeFor(result: ReportResult, ctx: Ctx): Made {
+    made.firstOrNull { it.result === result && it.ctx == ctx }?.let { return it }
+    val m = Made(result, ctx)
+    made.addFirst(m)
+    while (made.size > 6) made.removeLast()
+    return m
+}
+
+/**
+ * The cells of row [i] of [result], made as a screen reaches it: that row and the next ones not made yet, [CHUNK] at
+ * most, in one crossing into the engine; each row once. A report of thousands makes only the rows drawn.
+ */
+fun rowCells(result: ReportResult, ctx: Ctx, i: Int): List<Cell> {
+    val m = madeFor(result, ctx)
+    m.rows[i]?.let { return it }
+    val todo = (i until minOf(result.rows.size, i + CHUNK)).takeWhile { it !in m.rows }
+    val cells = formatCells(result.columns, todo.map { result.rows[it] }, ctx)
+    todo.forEachIndexed { k, at -> m.rows[at] = cells[k] }
+    return m.rows[i].orEmpty()
+}
+
+/** The cells of a report's first rows (the first [CHUNK]), which a table's column widths are measured from. */
+fun firstCells(result: ReportResult, ctx: Ctx): List<List<Cell>> =
+    (0 until minOf(result.rows.size, CHUNK)).map { rowCells(result, ctx, it) }
 
 /**
  * Which columns of a report's table are drawn: all of them with `print.empty.columns`, and in a table with no rows; otherwise (as
- * Taskwarrior does) those with something in them.
+ * Taskwarrior does) those with something in them, as the engine says without making every row.
  */
 fun shownColumns(result: ReportResult, ctx: Ctx): List<Int> {
     if (result.printEmptyColumns || result.rows.isEmpty()) return result.columns.indices.toList()
-    val empty = tableOf(result, ctx).empty
+    val m = madeFor(result, ctx)
+    val empty = m.empty ?: emptyColumns(result.columns, result.rows, ctx).also { m.empty = it }
     return result.columns.indices.filter { !empty[it] }
 }
 
-/** The cells of one row of [result], which a screen that draws a row at a time reads from the table's. */
+/** The cells of one row of [result], which a screen that draws a row at a time reads ([rowCells]). */
 fun cellsOfRow(result: ReportResult, ctx: Ctx, row: Row): List<Cell> {
     val i = result.rows.indexOfFirst { it === row }
-    return if (i >= 0) cellsOf(result, ctx)[i] else formatCells(result.columns, listOf(row), ctx)[0]
+    return if (i >= 0) rowCells(result, ctx, i) else formatCells(result.columns, listOf(row), ctx)[0]
 }
 
 /** The states of a whole row, for styling it. */

@@ -65,11 +65,14 @@ private val ACTIONS_WIDTH = 190.dp
 val TABLE_SELECT = SELECT_WIDTH
 val TABLE_ACTIONS = ACTIONS_WIDTH
 
-/** What each column asks for, in dp: its widest cell or its header, whichever is wider, so a narrow column keeps its text on one line. */
+/**
+ * What each column asks for, in dp: its widest cell among the first rows ([firstCells]) or its header, whichever is wider,
+ * so a narrow column keeps its text on one line. The rows further down are made only as they are drawn.
+ */
 private fun preferredWidths(result: ReportResult, ctx: Ctx): List<Float> = shownColumns(result, ctx).map { ci ->
     val col = result.columns[ci]
     var longest = 0
-    for (cells in cellsOf(result, ctx)) {
+    for (cells in firstCells(result, ctx)) {
         val c = cells[ci]
         val n = when {
             c.chips != null -> c.chips.sumOf { it.length + 3 }
@@ -323,16 +326,18 @@ private fun TableCell(
     val clipboard = LocalClipboardManager.current
     val dim = colors.onSurfaceVariant
     val base = if (done) dim else colors.onSurface
-    // The cell's own class says how it reads: a priority, an urgency band, or a quiet value.
-    val (tone, weight) = when (c.cls) {
-        "dim" -> dim to FontWeight.Normal
-        "pri-h" -> x.priorityHigh to FontWeight.SemiBold
-        "pri-m" -> x.priorityMedium to FontWeight.SemiBold
-        "pri-l" -> x.priorityLow to FontWeight.SemiBold
-        "urg-low" -> dim to FontWeight.Normal
-        "urg-mid" -> base to FontWeight.Medium
-        "urg-high" -> x.warn to FontWeight.SemiBold
-        "urg-crit" -> colors.error to FontWeight.Bold
+    // The cell's roles say how it reads (spec 0042): a priority, an urgency band, or a quiet value.
+    val priority = c.look.after("uda.priority.")
+    val urgency = c.look.after("urgency.")
+    val (tone, weight) = when {
+        c.look.has("dim") -> dim to FontWeight.Normal
+        priority == "H" -> x.priorityHigh to FontWeight.SemiBold
+        priority == "M" -> x.priorityMedium to FontWeight.SemiBold
+        priority == "L" -> x.priorityLow to FontWeight.SemiBold
+        urgency == "low" -> dim to FontWeight.Normal
+        urgency == "mid" -> base to FontWeight.Medium
+        urgency == "high" -> x.warn to FontWeight.SemiBold
+        urgency == "crit" -> colors.error to FontWeight.Bold
         else -> base to if (col.kind == "id") FontWeight.Bold else if (bold) FontWeight.Bold else FontWeight.Normal
     }
     // A numeric UDA the settings show as a progress bar (Settings → Appearance), where the cell has a number in it.
@@ -347,7 +352,7 @@ private fun TableCell(
             for (u in c.links) DepLink(store, u) { id -> store.openDetail(id, null) }
         }
         c.segments != null -> ProjectPath(c.segments, onPick = { store.showProject(it) })
-        c.choice != null -> ChoicePill(store, col.name, c.text, c.choice, c.label)
+        c.look.pillPlace() != null -> ChoicePill(c.text, c.label, c.look)
         c.chips != null -> FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (t in c.chips) {
                 val on = t in activeTags
@@ -364,10 +369,9 @@ private fun TableCell(
             c.blocks, color = tone, size = 13.5.sp,
             onToggle = { line -> store.go { tickBox(null, row.uuid, col.name, c.text, line) } },
         )
-        col.name == "priority" && row.priority != null -> {
-            // The priority as a small pill of its own colour: the user's `color.uda.priority.*` washes it, the text stays readable.
-            val style = store.config?.colors?.get("uda.priority.${row.priority}")
-            val pill = style?.tintSource(x.dark) ?: tone
+        priority != null -> {
+            // The priority as a small pill of its own colour: the taskrc's `color.uda.priority.*` washes it, the text stays readable.
+            val pill = c.look?.style?.tintSource(x.dark) ?: tone
             Row(
                 Modifier.clip(CircleShape).background(pill.copy(alpha = 0.16f)).padding(start = 6.dp, end = 8.dp, top = 1.dp, bottom = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -385,7 +389,7 @@ private fun TableCell(
                 color = if (col.name == "due" && overdue) colors.error else tone,
                 fontWeight = if (col.name == "due" && overdue) FontWeight.SemiBold else weight,
                 fontSize = if (col.kind == "description") 14.5.sp else 13.5.sp,
-                maxLines = if (c.cls == "multiline") 6 else if (col.kind == "description") 4 else 2,
+                maxLines = if (c.look.has("multiline")) 6 else if (col.kind == "description") 4 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (col.name == "description") RepeatMark(row, dim)

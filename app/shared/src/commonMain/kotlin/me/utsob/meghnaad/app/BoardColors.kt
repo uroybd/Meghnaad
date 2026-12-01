@@ -77,9 +77,28 @@ fun readableOn(fg: Color, bg: Color, min: Double): Color {
 fun valueColors(field: String?, labels: List<ChartLabel>, colors: Map<String, Resolved>, dark: Boolean, page: Color): List<Color?> =
     labels.map { l ->
         val style = field?.let { colors["uda.$it.${l.key.ifEmpty { "none" }}"] } ?: return@map null
-        val index = (if (style.inverse) style.bg ?: style.fg else style.fg ?: style.bg) ?: return@map null
-        readableOn(paletteColor(index, dark), page, 1.8)
+        hueOf(style, dark, page)
     }
+
+/**
+ * A taskrc colour as the one hue a value takes (a pill, a chart's series; colors.ts `hueOf`): its foreground, else its
+ * background, the background when it is inverse; made readable on [page]. Null for no colour.
+ */
+fun hueOf(style: Resolved, dark: Boolean, page: Color): Color? {
+    val index = (if (style.inverse) style.bg ?: style.fg else style.fg ?: style.bg) ?: return null
+    return readableOn(paletteColor(index, dark), page, 1.8)
+}
+
+/**
+ * A pill's colour from the engine's look (spec 0042; colors.ts `pillColor`): the taskrc's colour for its value where the
+ * look carries one, else the default colour of its place among the choices. Null for a value not among them, or a cell
+ * that is no pill: a grey pill.
+ */
+fun pillColor(look: CellLook?, dark: Boolean, page: Color): Color? {
+    val place = look.pillPlace() ?: return null
+    if (place < 0) return null
+    return look?.style?.let { hueOf(it, dark, page) } ?: defaultSeriesColor(place, dark)
+}
 
 /**
  * The colours of the series of a chart stacked by a field (BoardSection.svelte, `seriesColors`): its series are the field's values, and

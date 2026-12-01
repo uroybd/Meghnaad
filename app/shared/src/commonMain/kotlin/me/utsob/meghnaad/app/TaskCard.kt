@@ -275,16 +275,15 @@ internal fun Mark(
             else Text(col.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = dim)
             val numeric = store.config?.config?.udas?.get(baseColumn(col.name))?.type == "numeric"
             when {
-                c.choice != null -> ChoicePill(store, col.name, c.text, c.choice, c.label)
+                c.look.pillPlace() != null -> ChoicePill(c.text, c.label, c.look)
                 // One line of Markdown (a ticket key a transformation made a link) is drawn as it shows, its link kept.
                 c.blocks != null -> MarkdownView(c.blocks, color = colors.onSurface, size = 12.5.sp)
                 else -> Text(if (numeric) trimNumber(c.text) else c.text, fontSize = 12.5.sp, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        col.name == "priority" && row.priority != null && icons != false -> {
-            // The priority as a small pill of its own colour: the user's `color.uda.priority.*` washes it, the text stays readable.
-            val style = store.config?.colors?.get("uda.priority.${row.priority}")
-            val tint = style?.tintSource(extras.dark) ?: dim
+        c.look.after("uda.priority.") != null && icons != false -> {
+            // The priority as a small pill of its own colour: the taskrc's `color.uda.priority.*` washes it, the text stays readable.
+            val tint = c.look?.style?.tintSource(extras.dark) ?: dim
             Row(
                 Modifier.clip(CircleShape).background(tint.copy(alpha = 0.16f)).padding(start = 6.dp, end = 8.dp, top = 1.dp, bottom = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -294,10 +293,10 @@ internal fun Mark(
                 Text(c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
             }
         }
-        c.choice != null && !iconOnly -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        c.look.pillPlace() != null && !iconOnly -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             // Its label as the card's other fields have it, then the value as a pill (spec 0034).
             if (icons == null) Text(col.label.uppercase(), fontSize = 11.sp, letterSpacing = 0.6.sp, color = dim.copy(alpha = 0.75f)) else lead()
-            ChoicePill(store, col.name, c.text, c.choice, c.label)
+            ChoicePill(c.text, c.label, c.look)
         }
         c.chips != null && !iconOnly -> FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             lead()
@@ -333,7 +332,7 @@ internal fun Mark(
                     color = if (col.name == "due" && overdue) colors.error else dim,
                     fontWeight = if (col.name == "due" && overdue) FontWeight.SemiBold else FontWeight.Normal,
                     fontFamily = if (col.name == "urgency") FontFamily.Monospace else null,
-                    maxLines = if (c.cls == "multiline") 4 else 2,
+                    maxLines = if (c.look.has("multiline")) 4 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -289,3 +289,17 @@ colour was ignored here), else its place's colour, grey for `choice.other` and u
   for the phone.
 - Checks: web tests (1079), `npm run check`, `npm run lint:js`.
 
+**2026-12-01, step 2d built (the phone draws from the look, the rows reached only).**
+
+- `Format.kt`: `Cell` gains `value`, `empty`, `look` (`CellLook`, with `pillPlace`, `has` and `after` to read it);
+  `Ctx` sends the taskrc's `colors` (`Store.cellCtx` fills them). `rowCells` makes a row's cells when a screen reaches
+  it, with the next ones not made yet, `CHUNK` (100) at a time, each row once, for the last six reports;
+  `shownColumns` asks the engine's `empty_columns`; `firstCells` (the first chunk) is what a wide table's column
+  widths are measured from. `tableOf` and `cellsOf` are gone.
+- `BoardColors.kt`: `hueOf` (shared with the value colours) and `pillColor`; `ChoicePill` has a form drawn from a
+  look, the old one kept for the task's details until step 3.
+- `ReportTable.kt` and `TaskCard.kt` (a report's rows as cards): the tone of a priority, an urgency band or a quiet
+  value from the roles, a pill from the look, the priority's wash from `look.style` (the same `color.uda.priority.*`
+  it read from the config), `multiline` from its role. Nothing on screen changes.
+- Checks: Kotlin `:shared:testDebugUnitTest` (515) and `:androidApp:assembleDebug`.
+

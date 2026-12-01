@@ -19,5 +19,6 @@ fun Store.cellCtx(name: String): Ctx {
         journal = config?.journal,
         transformations = rules,
         idFallback = appearance.idFallback,
+        colors = config?.colors ?: emptyMap(),
     )
 }

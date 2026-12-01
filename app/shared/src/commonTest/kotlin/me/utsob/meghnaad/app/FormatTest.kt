@@ -72,7 +72,10 @@ class FormatTest {
     fun keepsWhatACellCarriesBesidesItsText() {
         // No ID: `task`'s `-`, or with appearance.idFallback the short uuid, dimmed; the uuid to copy either way.
         assertEquals(Cell("-", uuid = row().uuid), cell(col("id"), row(id = null), ctx))
-        assertEquals(Cell("aaaaaaaa", cls = "dim", uuid = row().uuid), cell(col("id"), row(id = null), ctx.copy(idFallback = true)))
+        assertEquals(
+            Cell("aaaaaaaa", cls = "dim", uuid = row().uuid, look = CellLook(listOf("dim"))),
+            cell(col("id"), row(id = null), ctx.copy(idFallback = true)),
+        )
         assertEquals(listOf("Home", "Kitchen"), cell(col("project"), row(project = "Home.Kitchen"), ctx).segments)
         assertEquals(listOf("a", "b"), cell(col("tags"), row(tags = listOf("a", "b")), ctx).chips)
         assertEquals(listOf(NoteCell("2026-10-07 12:30", "n", now)), cell(col("description"), row(annotations = listOf(Note(now, "n"))), ctx).notes)
@@ -119,9 +122,9 @@ class FormatTest {
     }
 
     @Test
-    fun theTableMemoIsKeyedByTheResultAndTheSettings() {
+    fun theRowsAreMadeAsTheyAreReachedEachOnceByTheResultAndTheSettings() {
         val result = ReportResult(report = "next", columns = listOf(col("id")), rows = listOf(row()))
-        assertTrue(cellsOf(result, ctx) === cellsOf(result, ctx.copy()))
+        assertTrue(rowCells(result, ctx, 0) === rowCells(result, ctx.copy(), 0))
         assertEquals("3", cellsOfRow(result, ctx, result.rows[0])[0].text)
         // A row that is not the result's is still answered.
         assertEquals("3", cellsOfRow(result, ctx, row())[0].text)
@@ -134,6 +137,37 @@ class FormatTest {
             listOf(4.99, 5.0, 10.0, 15.0).map(::urgencyLevel),
         )
         assertEquals("urg-crit", cell(col("urgency"), row(urgency = 15.0), ctx).cls)
+        assertEquals("crit", cell(col("urgency"), row(urgency = 15.0), ctx).look.after("urgency."))
+    }
+
+    @Test
+    fun aCellsLookIsTheEnginesRolesAndTheTaskrcsStyle() {
+        val styled = ctx.copy(colors = mapOf("uda.priority.H" to Resolved(bold = true, fg = 1)))
+        val pri = cell(col("priority"), row(priority = "H"), styled).look
+        assertEquals(listOf("uda.priority", "uda.priority.H"), pri?.roles)
+        assertEquals(Resolved(bold = true, fg = 1), pri?.style)
+        assertEquals("H", pri.after("uda.priority."))
+        val sizes = ctx.copy(udas = mapOf("size" to UdaDef(name = "size", type = "string", values = listOf("S", "M"))))
+        assertEquals(1, cell(col("size"), row(extra = mapOf("size" to "M")), sizes).look.pillPlace())
+        assertEquals(-1, cell(col("size"), row(extra = mapOf("size" to "XL")), sizes).look.pillPlace())
+        assertNull(cell(col("description"), row(), sizes).look.pillPlace())
+        // The phone's pill: the taskrc's colour first, its place's else, grey for none.
+        val page = androidx.compose.ui.graphics.Color.White
+        val place = CellLook(listOf("uda.size", "uda.size.M", "choice.1"))
+        assertEquals(defaultSeriesColor(1, false), pillColor(place, false, page))
+        assertEquals(hueOf(Resolved(bg = 4), false, page), pillColor(place.copy(style = Resolved(bg = 4)), false, page))
+        assertNull(pillColor(CellLook(listOf("uda.size", "uda.size.XL", "choice.other")), false, page))
+    }
+
+    @Test
+    fun aLongReportMakesOnlyTheRowsReachedAChunkAtATime() {
+        val rows = (0 until CHUNK + 20).map { row(description = "t$it", id = it + 1) }
+        val result = ReportResult(report = "next", columns = listOf(col("description")), rows = rows)
+        assertEquals("t0", rowCells(result, ctx, 0)[0].text)
+        assertEquals(CHUNK, firstCells(result, ctx).size)
+        // Past the first chunk, a row is made when it is reached, and is what the whole table would make.
+        assertEquals("t${CHUNK + 5}", rowCells(result, ctx, CHUNK + 5)[0].text)
+        assertEquals(formatCells(result.columns, rows, ctx)[CHUNK + 19], rowCells(result, ctx, CHUNK + 19))
     }
 
     @Test
@@ -150,7 +184,8 @@ class FormatTest {
         val result = ReportResult(report = "next", columns = cols, rows = rows)
         // The priority is empty in every row; the project is in one.
         assertEquals(listOf(0, 2), shownColumns(result, ctx))
-        assertEquals(listOf(true, false), tableOf(result, ctx).empty.slice(1..2))
+        assertEquals(listOf(true, false), emptyColumns(cols, rows, ctx).slice(1..2))
+        assertEquals(formatTable(cols, rows, ctx).empty, emptyColumns(cols, rows, ctx))
         assertEquals(listOf(0, 1, 2), shownColumns(result.copy(printEmptyColumns = true), ctx))
         // A table with no rows keeps its columns.
         assertEquals(listOf(0, 1, 2), shownColumns(result.copy(rows = emptyList()), ctx))
