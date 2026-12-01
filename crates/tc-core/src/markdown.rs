@@ -6,7 +6,9 @@
 //! `**bold**`, `*italic*` / `_italic_`, `~~strike~~`, `` `code` ``, fenced code, `[links](https://…)` and bare web
 //! addresses, bullet and numbered lists (nested), `- [ ]` / `- [x]` checklists, `>` quotes and `---`, and an icon by its
 //! Lucide name, `:icon[git-branch]` (Markdown's directive form; a front end draws it as it can). Not: tables, images,
-//! footnotes, HTML (it is shown as typed) and reference links. A link is only made to `http`, `https` or `mailto`.
+//! footnotes, HTML (it is shown as typed) and reference links. A link is made to an address with a scheme (`https:`,
+//! `mailto:`, an app's own such as `obsidian:`), never to one that runs code or reads a file ([`UNSAFE_SCHEMES`]); a
+//! target with spaces is written in `<…>`, as CommonMark has it, and its spaces become `%20`.
 //!
 //! Nothing here can be made to run for long: the text is cut at [`MAX_CHARS`] (longer is shown as typed), nesting stops at
 //! [`MAX_DEPTH`], and looking for the end of an emphasis or a link spends from one budget per text.
@@ -455,10 +457,24 @@ fn is_punct(c: char) -> bool {
     c.is_ascii_punctuation()
 }
 
-/// `http`, `https` or `mailto`: the only addresses that become links.
+/// The schemes that never become links: they run code (`javascript:`, `vbscript:`), carry a page of their own (`data:`)
+/// or reach the device's files (`file:`).
+pub const UNSAFE_SCHEMES: [&str; 4] = ["javascript", "vbscript", "data", "file"];
+
+/// Whether `url` becomes a link: an address with a scheme of two letters or more (CommonMark's; one letter is a drive,
+/// `C:`), not one of [`UNSAFE_SCHEMES`], with something after it and no space or control character in it.
 fn safe_href(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    ["http://", "https://", "mailto:"].iter().any(|p| lower.starts_with(p))
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return false;
+    };
+    let named = scheme.len() >= 2
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'));
+    named
+        && !rest.is_empty()
+        && !UNSAFE_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str())
         && !url.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
@@ -608,6 +624,15 @@ fn inlines(ch: &[char], depth: usize, budget: &Cell<usize>) -> Vec<Node> {
                 let link = bracket_end(ch, i, budget).and_then(|close| {
                     if ch.get(close + 1) != Some(&'(') {
                         return None;
+                    }
+                    // `[text](<a target with spaces>)`: CommonMark's form, its spaces made `%20` (the `)` right after).
+                    if ch.get(close + 2) == Some(&'<') {
+                        let gt = (close + 3..ch.len()).find(|j| matches!(ch[*j], '>' | '<' | '\n'))?;
+                        if ch[gt] != '>' || ch.get(gt + 1) != Some(&')') {
+                            return None;
+                        }
+                        let url = ch[close + 3..gt].iter().collect::<String>().replace(' ', "%20");
+                        return safe_href(&url).then_some((close, gt + 1, url));
                     }
                     let end = (close + 2..ch.len()).find(|j| ch[*j] == ')')?;
                     let target: String = ch[close + 2..end].iter().collect();
@@ -883,6 +908,26 @@ mod tests {
         assert_eq!(md("mail [me](mailto:a@x.example)"), "p(mail a<mailto:a@x.example>(me))");
         // Only web and mail addresses are links.
         assert_eq!(md("[x](javascript:alert(1))"), "p([x](javascript:alert(1)))");
+        for bad in [
+            "JavaScript:alert(1)",
+            "vbscript:x",
+            "data:text/html,x",
+            "file:///etc/passwd",
+            "C:\\x",
+            "x",
+        ] {
+            assert_eq!(md(&format!("[x]({bad})")), format!("p([x]({bad}))"), "{bad}");
+        }
+        assert_eq!(
+            md("[Billing](obsidian://open?vault=The%20Codex&file=a.md)"),
+            "p(a<obsidian://open?vault=The%20Codex&file=a.md>(Billing))"
+        );
+        assert_eq!(
+            md("[SaaS Billing](<obsidian://open?vault=The%20Codex&file=Tech Specs/SaaS Billing (v2).md>) next"),
+            "p(a<obsidian://open?vault=The%20Codex&file=Tech%20Specs/SaaS%20Billing%20(v2).md>(SaaS Billing) next)"
+        );
+        assert_eq!(md("[x](<javascript:a b>)"), "p([x](<javascript:a b>))");
+        assert_eq!(md("[x](<a b)"), "p([x](<a b))");
         assert_eq!(md("[x](/relative)"), "p([x](/relative))");
         assert_eq!(md("[x](data:text/html,hi)"), "p([x](data:text/html,hi))");
         assert_eq!(

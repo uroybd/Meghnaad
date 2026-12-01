@@ -276,6 +276,14 @@ writes one: `/^$/` is `^$`. With a condition, a field can say what a task's stat
 { "match": "^.*$", "replace": "Done", "fields": ["progressState"], "condition": "status:completed" }
 ```
 
+A replacement can link to an app as well as a page, and the angle brackets keep a path with spaces in it whole. This
+one makes `:obs[Work/Docs/SaaS Billing.md]` a link named `SaaS Billing` that opens the note in Obsidian:
+
+```json
+{ "match": ":obs\\[((?:[^\\]]*/)?([^\\]/]+?)(?:\\.md)?)\\]",
+  "replace": "[$2](<obsidian://open?vault=The%20Codex&file=$1>)", "fields": ["description", "annotations"] }
+```
+
 A rule's replacement can also hold an icon, `:icon[name]`, with a name from the same set as the UDA icons under
 [Cards](#cards): `:icon[ticket] [$1](https://jira.example.com/browse/$1)` puts a ticket before the link. The web and
 the phone draw the Lucide icon, and the terminal app its Nerd Font glyph or symbol (a name it has none for is left out).

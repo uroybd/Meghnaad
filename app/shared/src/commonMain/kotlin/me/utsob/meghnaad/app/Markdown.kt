@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -146,7 +147,7 @@ fun DescriptionText(
     when {
         tree == null -> Text(text, modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         one != null -> {
-            val look = Look(color, fontSize, colors.onSurface.copy(alpha = 0.09f), colors.primary, false)
+            val look = Look(color, fontSize, colors.onSurface.copy(alpha = 0.09f), colors.primary, false, opener())
             Text(
                 buildAnnotatedString { inlines(one.c, look) },
                 modifier, color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
@@ -161,7 +162,8 @@ fun DescriptionText(
 fun toggledBox(text: String, line: Int): String? =
     (callHelper("markdown_toggle", JsonPrimitive(text), JsonPrimitive(line)) as? JsonPrimitive)?.contentOrNull
 
-private class Look(val color: Color, val size: TextUnit, val codeBackground: Color, val link: Color, val struck: Boolean)
+/** How the tree is drawn; [open] opens a link, quietly doing nothing when no app takes its address (an app's own scheme, `obsidian:`). */
+private class Look(val color: Color, val size: TextUnit, val codeBackground: Color, val link: Color, val struck: Boolean, val open: (String) -> Unit)
 
 /** The icons in [nodes] (`:icon[git-branch]`), each drawn the size of the text around it, for a [Text]'s `inlineContent`. */
 @Composable
@@ -179,6 +181,13 @@ private fun icons(nodes: List<Md>, look: Look): Map<String, InlineTextContent> {
     }
 }
 
+/** Opens a link's address; one no app on the phone takes does nothing rather than end the app. */
+@Composable
+private fun opener(): (String) -> Unit {
+    val uri = LocalUriHandler.current
+    return { href -> runCatching { uri.openUri(href) } }
+}
+
 private fun AnnotatedString.Builder.inlines(nodes: List<Md>, look: Look) {
     for (n in nodes) when (n.t) {
         "text" -> append(n.s.orEmpty())
@@ -193,7 +202,7 @@ private fun AnnotatedString.Builder.inlines(nodes: List<Md>, look: Look) {
             if (href == null) inlines(n.c, look) else {
                 // A chip, as on the web: the words in the accent on a quiet tint, with an arrow that says it leaves the app.
                 val style = TextLinkStyles(SpanStyle(color = look.link, background = look.link.copy(alpha = 0.12f)))
-                withLink(LinkAnnotation.Url(href, style)) {
+                withLink(LinkAnnotation.Url(href, style) { look.open(href) }) {
                     append('\u2009')
                     inlines(n.c, look)
                     append(" \u2197\u2009")
@@ -238,7 +247,7 @@ private fun Block(n: Md, look: Look, onToggle: ((Int) -> Unit)?) {
 private fun Item(item: Md, marker: String, look: Look, onToggle: ((Int) -> Unit)?) {
     val checked = item.done
     // A ticked item is struck through and quieter, like the web's.
-    val inner = if (checked == true) Look(look.color.copy(alpha = 0.6f), look.size, look.codeBackground, look.link, true) else look
+    val inner = if (checked == true) Look(look.color.copy(alpha = 0.6f), look.size, look.codeBackground, look.link, true, look.open) else look
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (checked == null) {
             Text(marker, color = look.color, fontSize = look.size, modifier = Modifier.width(18.dp))
@@ -270,7 +279,7 @@ fun MarkdownView(
     onToggle: ((Int) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val look = Look(color, size, colors.onSurface.copy(alpha = 0.09f), colors.primary, false)
+    val look = Look(color, size, colors.onSurface.copy(alpha = 0.09f), colors.primary, false, opener())
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) { for (n in nodes) Block(n, look, onToggle) }
 }
 

@@ -567,6 +567,26 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_can_link_to_an_apps_own_address_with_spaces_in_it() {
+        // An Obsidian note by its path: the link says the note's name and opens the vault at it.
+        let obs = Rule {
+            pattern: r":obs\[((?:[^\]]*/)?([^\]/]+?)(?:\.md)?)\]".into(),
+            replace: "[$2](<obsidian://open?vault=The%20Codex&file=$1>)".into(),
+            fields: vec!["description".into()],
+            ..Rule::default()
+        };
+        let rules = Rules::new(&[obs]);
+        let text = "read :obs[Work/Fulflld/Docs/Tech Specs/SaaS Billing.md] first";
+        let tree = serde_json::to_value(rules.tree(Some("description"), None, text)).unwrap_or_default();
+        let link = &tree[0]["c"][1];
+        assert_eq!(
+            link["href"],
+            "obsidian://open?vault=The%20Codex&file=Work/Fulflld/Docs/Tech%20Specs/SaaS%20Billing.md"
+        );
+        assert_eq!(link["c"][0]["s"], "SaaS Billing");
+    }
+
+    #[test]
     fn a_rule_runs_only_on_the_fields_it_names() {
         let rules = Rules::new(&[jira(&["description"])]);
         assert_eq!(

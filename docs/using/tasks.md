@@ -120,7 +120,10 @@ Notes and string UDAs are drawn as Markdown in the detail view and in reports (t
 paragraphs, `#` headings, `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` and fenced code, `[links](https://…)` and bare
 web addresses, nested bullet and numbered lists, `>` quotes, `---` and an icon by its Lucide name, `:icon[git-branch]`
 ([the set](settings.md#cards)). Not tables, images, footnotes or HTML; those show
-as typed, and links are made only for `http`, `https` and `mailto`. Showing text never changes what is stored. A
+as typed. A link can go to any address with a scheme: a web page, `mailto:`, or an app's own, such as `obsidian://`,
+but never `javascript:`, `vbscript:`, `data:` or `file:`. A target with spaces is written in angle brackets,
+`[Billing](<obsidian://open?vault=The%20Codex&file=Specs/SaaS Billing.md>)`, and its spaces become `%20`. Bare
+addresses only link for the web. Showing text never changes what is stored. A
 description is plain text unless one of your [transformations](settings.md#transformations) changes it; they can also
 turn words in a note or a UDA into links.
 
