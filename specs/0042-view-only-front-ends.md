@@ -318,3 +318,32 @@ colour was ignored here), else its place's colour, grey for `choice.other` and u
   check a report's own `dateformat`, Taskwarrior's default priority colour and a choice's place through it.
 - Left for the second part: the shared fixture, and removing `cls`/`choice` once steps 3 and 4 move the details and
   the Kanban cards off them.
+
+**2026-12-02, step 2e, second part: one fixture through every front end's table.**
+
+- `crates/tc-core/tests/fixtures/view/`: `export.json` made by the real `task` 3.6.0 (imported with fixed times on a
+  scratch taskrc, then exported), its `taskrc` (UDAs with values, a report with its own `dateformat`, colour lines),
+  `settings.json` (version 7: trim, truncate, regex, case, an affix, an affix under a condition, `idFallback`),
+  `view.json` (the report, the clock pinned, the tasks the condition matched) and `expected.json` (the columns, the rows
+  read from the export, the taskrc as parsed, the table), written by `UPDATE_VIEW_FIXTURE=1`.
+- Engine (`tests/view_fixture.rs`): the cells are the checked-in ones; every pattern of `ROLES` is among them and every
+  role among them is in `ROLES`; every kind of transformation shows; the settings need no migration. The helper
+  `cell_roles` gives `ROLES` to the front ends.
+- Terminal (`crates/tui/tests/view_fixture.rs`): its columns (now the engine's `run::describe_columns`, with kinds and
+  Taskwarrior's labels), its context (`model::ctx_in`, the zone given), the export read as it reads `task export`: the
+  same rows and cells; `theme::CELL_ROLES` says how each role is drawn; the table's drawing (`is_pill` to
+  `report_table`) reads nothing of the taskrc.
+- Web (`viewFixture.test.ts`): `formatTable` makes the same cells; `CELL_ROLES` in `format.ts` matches `cell_roles`;
+  `ReportTable` renders every cell's words, role classes and pills; the table's three components work out no colour.
+- Phone (`ViewFixtureTest.kt`): `parseSettings`, `Ctx` and `formatTable` make the same cells; `CELL_ROLES` in
+  `Format.kt` matches; every pill has its colour; `ReportTable.kt` and `TaskCard.kt` work out none.
+- The grep tests leave out one thing by name, the priority ribbon of a report's card (`ribbon` in `ReportRows.svelte`,
+  `stripe` in `TaskCard.kt`), which still reads `color.uda.priority.*`: step 4 takes it from the engine and removes the
+  exception. The fixture criterion is ticked then.
+- A gap the fixture found, fixed in the engine: a transformation whose result is plain text (trim, truncate, a case, an
+  affix) on a description, an annotation or a free-text UDA was not shown; the cell kept what was stored. Now its
+  `text` is the result and `value` what is stored (`shown_as` in `cells.rs`, with a unit test).
+- Size: the browser engine 4,284,836 bytes, 1,280,563 gzipped (1,258,413 before step 2c; the taskrc's reader for the
+  view the web sends back, and `cell_roles`). The Worker is untouched.
+- Left: step 3 (the task's details; the terminal's info still colours a choice from the taskrc), step 4 (Kanban cards,
+  the ribbon), then `cls` and `choice` go.
