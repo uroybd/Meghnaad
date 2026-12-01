@@ -42,6 +42,8 @@ pub struct UdaDef {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReportDef {
+    /// Its name, which is also its key among `Config::reports`: a front end sending the config back may leave it out.
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,

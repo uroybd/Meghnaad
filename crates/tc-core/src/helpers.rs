@@ -408,16 +408,18 @@ fn dispatch(name: &str, a: &Args) -> Result<serde_json::Value, String> {
             &a.opt::<Vec<String>>(1)?.unwrap_or_default()
         )),
         "markdown_toggle" => json!(crate::markdown::toggle(&a.req::<String>(0)?, a.req::<usize>(1)?)),
+        // The third argument is a view (the taskrc, the report, the appearance, the clock) the engine makes the
+        // context from, or a context made already.
         "format_cells" => json!(crate::cells::format(
             &a.req::<Vec<crate::cells::Col>>(0)?,
             &a.req::<Vec<crate::cells::Row>>(1)?,
-            &a.req::<crate::cells::Ctx>(2)?
+            &a.req::<crate::cells::Given>(2)?.ctx()
         )),
         // Which columns show nothing in any row (`format_cells`' `empty`), for a table formatted a few rows at a time.
         "empty_columns" => json!(crate::cells::empty_columns(
             &a.req::<Vec<crate::cells::Col>>(0)?,
             &a.req::<Vec<crate::cells::Row>>(1)?,
-            &a.req::<crate::cells::Ctx>(2)?
+            &a.req::<crate::cells::Given>(2)?.ctx()
         )),
         "command_names" => json!(crate::complete::COMMANDS.iter().map(|(c, _)| *c).collect::<Vec<_>>()),
         "command_named" => json!(command_named(

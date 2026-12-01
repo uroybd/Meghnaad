@@ -111,7 +111,18 @@ data class Ctx(
     val idFallback: Boolean = false,
     /** The taskrc's colours in force (the config's `colors`): what a cell's [CellLook.style] is taken from. */
     val colors: Map<String, Resolved> = emptyMap(),
+    /**
+     * The taskrc as the engine parsed it (the config's `config`). Given, the engine makes the rest of the context from it
+     * and [report] (`tc_core::cells::Ctx::of`), as it does for every front end, and the dates, indicators, journal and
+     * colours here are not read.
+     */
+    val config: ConfigBody? = null,
+    /** The report shown, whose own `dateformat` comes first. */
+    val report: String? = null,
 )
+
+/** The config sent back to the engine with every field, defaults too, as its reader takes them (a UDA's `type`). */
+private val withDefaults = kotlinx.serialization.json.Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
 fun shortUuid(u: String): String = u.take(8)
 
@@ -163,6 +174,14 @@ private fun Ctx.json(rows: List<Row>): JsonObject = buildJsonObject {
     put("now", now)
     put("tz", tz)
     put("offsets", offsetAt?.let { offsetsFor(rows, this@json, it) } ?: JsonArray(emptyList()))
+    // The engine's view: the taskrc, the report, the appearance and the clock; it makes the context itself.
+    if (config != null) {
+        put("config", withDefaults.encodeToJsonElement(ConfigBody.serializer(), config))
+        put("report", report)
+        put("transformations", transformationsJson(transformations))
+        put("id_fallback", JsonPrimitive(idFallback))
+        return@buildJsonObject
+    }
     put("udas", buildJsonObject { udas.forEach { (name, u) -> put(name, buildJsonObject { put("type", u.type); put("indicator", u.indicator); put("values", JsonArray(u.values.map { JsonPrimitive(it) })) }) } })
     put("dates", buildJsonObject { put("report", reportDates.json()); put("annotation", annotationDates.json()) })
     put("recur_indicator", recurIndicator)

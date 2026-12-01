@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { formatFor } from './dateformat';
   import { emptyColumns, formatRows } from './format';
   import { ArrowDown, ArrowUp, Download, Rows3 } from './icons';
   import LazyView from './LazyView.svelte';
@@ -47,24 +46,15 @@
   let exporting = $state(false);
 
   const udas = $derived(store.config?.config.udas ?? {});
-  const settings = $derived(store.config?.config.settings);
-  const reportFormat = $derived(
-    (store.config?.config.reports[result.report] as { dateformat?: string | null } | undefined)?.dateformat,
-  );
+  // What the cells are made with: the taskrc and the report, from which the engine makes the rest (`Ctx::of`), and
+  // this app's appearance. `udas` is for the group headers' labels.
   const ctx = $derived({
     now: store.now,
     udas,
-    journal: store.config?.journal ?? null,
-    dates: { report: formatFor('report', settings, reportFormat), annotation: formatFor('annotation', settings) },
-    recurIndicator: settings?.['recurrence.indicator'] || undefined,
-    indicators: {
-      active: settings?.['active.indicator'],
-      tag: settings?.['tag.indicator'],
-      dependency: settings?.['dependency.indicator'],
-    },
+    config: store.config?.config,
+    report: result.report,
     transformations: store.rules,
     idFallback: store.appearance.idFallback,
-    colors: store.config?.colors,
   });
   // The columns shown: without `print.empty.columns` (Taskwarrior's default) one with nothing in it is left out, as the real
   // `task` does. A table with no rows keeps its columns, so it still reads as a table. The engine says which are empty

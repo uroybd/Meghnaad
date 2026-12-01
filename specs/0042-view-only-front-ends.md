@@ -303,3 +303,18 @@ colour was ignored here), else its place's colour, grey for `choice.other` and u
   it read from the config), `multiline` from its role. Nothing on screen changes.
 - Checks: Kotlin `:shared:testDebugUnitTest` (515) and `:androidApp:assembleDebug`.
 
+
+**2026-12-01, step 2e, first part: every front end's cells are made in the engine's context.**
+
+- `cells::Ctx::of` takes the report shown, whose own `dateformat` comes before `dateformat.report`; an empty
+  `recurrence.indicator` is none. `cells::View` is what the web and the phone now send for `format_cells` and
+  `empty_columns`: the taskrc as the engine parsed it (the config's `config`), the report, the transformations,
+  `idFallback` and the clock; `cells::Given` reads either that or a context made already (what the engine's own tests
+  and the old callers send), so no front end builds its dates, indicators, journal or colours by hand any more.
+  `ReportDef::name` defaults, as the config sent back has it only as the key.
+- Web: `ReportTable.svelte` sends `config` and `report` (its `formatFor` and indicator reading gone). Phone:
+  `Store.cellCtx` the same; the config is sent with its defaults encoded. The terminal passes the report to `Ctx::of`.
+- Tests: the engine reads a view (`a_view_is_made_into_the_context_every_front_end_shares`); the web and the phone each
+  check a report's own `dateformat`, Taskwarrior's default priority colour and a choice's place through it.
+- Left for the second part: the shared fixture, and removing `cls`/`choice` once steps 3 and 4 move the details and
+  the Kanban cards off them.

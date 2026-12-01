@@ -88,11 +88,19 @@ pub struct Look<'a> {
 
 /// What a cell needs besides the task (the engine's `Ctx::of`), with the local zone's offset at each moment the rows
 /// hold (it changes with summer time).
-pub fn ctx(cfg: &Config, moments: impl Iterator<Item = i64>, now: i64, look: Look<'_>) -> Ctx {
+pub fn ctx(cfg: &Config, report: &str, moments: impl Iterator<Item = i64>, now: i64, look: Look<'_>) -> Ctx {
     let mut at: BTreeSet<i64> = moments.collect();
     at.insert(now);
     let offsets: Vec<(i64, i32)> = at.into_iter().map(|t| (t, local_offset(t))).collect();
-    Ctx::of(cfg, look.rules, look.id_fallback, now, local_offset(now), offsets)
+    Ctx::of(
+        cfg,
+        Some(report),
+        look.rules,
+        look.id_fallback,
+        now,
+        local_offset(now),
+        offsets,
+    )
 }
 
 /// The engine's clock at `now`, in the local zone and the taskrc's week.
@@ -265,7 +273,7 @@ pub fn report(
     }
     let (cols, mut labels) = columns(cfg, name);
     let rows: Vec<Row> = read.iter().map(|t| working.row(t, &clock)).collect();
-    let ctx = ctx(cfg, tasks.iter().flat_map(moments), now, look);
+    let ctx = ctx(cfg, name, tasks.iter().flat_map(moments), now, look);
     let table = cells::format(&cols, &rows, &ctx);
     // Taskwarrior leaves out a column with nothing in it unless `print.empty.columns` is on.
     let keep: Vec<bool> = table.empty.iter().map(|e| !e || cfg.print_empty_columns()).collect();
@@ -487,7 +495,7 @@ mod tests {
             &cfg("report.x.columns=id,project,due.relative,depends.indicator,estimate,when\n"),
             "x",
         );
-        let ctx = ctx(&c, [NOW + 86_400].into_iter(), NOW, Look::default());
+        let ctx = ctx(&c, "x", [NOW + 86_400].into_iter(), NOW, Look::default());
         let table = cells::format(&cols, &[r], &ctx);
         let texts: Vec<&str> = table.cells[0].iter().map(|c| c.text.as_str()).collect();
         assert_eq!(texts[0], "2");
@@ -526,6 +534,7 @@ mod tests {
             &[r],
             &ctx(
                 &Config::default(),
+                "x",
                 std::iter::empty(),
                 NOW,
                 Look {
@@ -565,7 +574,7 @@ mod tests {
             rules: &rules,
             id_fallback: false,
         };
-        let table = cells::format(&cols, &[r], &ctx(&config, std::iter::empty(), NOW, look));
+        let table = cells::format(&cols, &[r], &ctx(&config, "x", std::iter::empty(), NOW, look));
         assert_eq!(table.cells[0][1].text, "product_review");
         assert_eq!(table.cells[0][1].label.as_deref(), Some("Now: Product Review"));
     }
@@ -583,7 +592,7 @@ mod tests {
             cells::format(
                 &cols,
                 std::slice::from_ref(&r),
-                &ctx(&Config::default(), std::iter::empty(), NOW, look),
+                &ctx(&Config::default(), "x", std::iter::empty(), NOW, look),
             )
         };
         // No id: `task`'s `-`, or with `appearance.idFallback` the short uuid; the uuid to copy either way.

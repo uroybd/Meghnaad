@@ -6,7 +6,7 @@ import type { Transformation } from './appsettings';
 import type { DateFmt } from './dateformat';
 import type { Markers } from './journal';
 import type { MdNode } from './markdown';
-import type { Column, Resolved, Row, UdaDef } from './types';
+import type { Column, ConfigResponse, Resolved, Row, UdaDef } from './types';
 import { isOpen } from './iterative';
 
 export interface Cell {
@@ -66,6 +66,14 @@ export interface Ctx {
   idFallback?: boolean;
   /** The taskrc's colours in force (the config's `colors`): what a cell's `look.style` is taken from. */
   colors?: Record<string, Resolved>;
+  /**
+   * The taskrc as the engine parsed it (the config's `config`). Given, the engine makes the rest of the context from it
+   * and `report` (`tc_core::cells::Ctx::of`): its dates, indicators, journal and colours, as every front end's are, and
+   * `dates`, `recurIndicator`, `indicators`, `journal` and `colors` here are not read.
+   */
+  config?: ConfigResponse['config'];
+  /** The report shown, whose own `dateformat` comes first. */
+  report?: string;
 }
 
 /** A cell's look, as the engine gives it. */
@@ -159,6 +167,23 @@ export interface Table {
 
 /** What the engine is sent for a table's cells: its columns, and the context, as `tc_core::cells::Ctx` reads it. */
 function wireOf(columns: Column[], rows: Row[], ctx: Ctx) {
+  const cols = columns.map(({ name, format, kind }) => ({ name, format, kind }));
+  const clock = {
+    now: ctx.now,
+    tz: ctx.tz ?? browserOffset(ctx.now),
+    offsets: ctx.tz == null ? offsetsFor(rows, ctx.now) : [],
+  };
+  // The engine's view: the taskrc, the report, the appearance and the clock; it makes the context itself.
+  if (ctx.config) {
+    const wire = {
+      ...clock,
+      config: ctx.config,
+      report: ctx.report ?? null,
+      transformations: ctx.transformations ?? [],
+      id_fallback: ctx.idFallback ?? false,
+    };
+    return { cols, wire };
+  }
   const udas = Object.fromEntries(
     Object.entries(ctx.udas ?? {}).map(([k, u]) => [
       k,
@@ -166,9 +191,7 @@ function wireOf(columns: Column[], rows: Row[], ctx: Ctx) {
     ]),
   );
   const wire = {
-    now: ctx.now,
-    tz: ctx.tz ?? browserOffset(ctx.now),
-    offsets: ctx.tz == null ? offsetsFor(rows, ctx.now) : [],
+    ...clock,
     udas,
     dates: ctx.dates,
     recur_indicator: ctx.recurIndicator,
@@ -178,7 +201,7 @@ function wireOf(columns: Column[], rows: Row[], ctx: Ctx) {
     id_fallback: ctx.idFallback ?? false,
     colors: ctx.colors ?? {},
   };
-  return { cols: columns.map(({ name, format, kind }) => ({ name, format, kind })), wire };
+  return { cols, wire };
 }
 
 /**

@@ -175,11 +175,13 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// The context a table's cells are made in, from the taskrc as parsed and `settings.json`'s appearance (its
-    /// transformations, each with the tasks its condition matched, and `idFallback`). `tz` is the offset at `now`;
-    /// `offsets` the offsets in force from each moment the rows hold (as [`Ctx::offsets`] says), empty for `tz` always.
+    /// The context a table's cells are made in, from the taskrc as parsed, the report shown (its own `dateformat`
+    /// comes first), and `settings.json`'s appearance (its transformations, each with the tasks its condition matched,
+    /// and `idFallback`). `tz` is the offset at `now`; `offsets` the offsets in force from each moment the rows hold,
+    /// empty for `tz` always. Every front end's cells are made in a context made here, so none can leave a part out.
     pub fn of(
         cfg: &crate::taskrc::Config,
+        report: Option<&str>,
         transformations: &[Rule],
         id_fallback: bool,
         now: i64,
@@ -187,11 +189,19 @@ impl Ctx {
         offsets: Vec<(i64, i32)>,
     ) -> Ctx {
         use crate::taskrc::UdaType;
-        // A `dateformat.*` setting, falling back to `dateformat` as Taskwarrior does.
-        let pattern = |key: &str| {
+        // A `dateformat.*` setting (a report's own `dateformat` before `dateformat.report`), falling back to
+        // `dateformat` as Taskwarrior does. None set: a date, with its time only when it has one.
+        let own = report
+            .and_then(|r| cfg.reports.get(r))
+            .and_then(|r| r.dateformat.clone())
+            .filter(|v| !v.is_empty());
+        let pattern = |first: Option<String>, key: &str| {
             let get = |k: &str| cfg.settings.get(k).filter(|v| !v.is_empty()).cloned();
             Some(Pattern {
-                pattern: get(key).or_else(|| get("dateformat")).unwrap_or_else(|| "Y-M-D".into()),
+                pattern: first
+                    .or_else(|| get(key))
+                    .or_else(|| get("dateformat"))
+                    .unwrap_or_else(|| "Y-M-D".into()),
                 weekstart: u8::from(cfg.week_starts_monday()),
             })
         };
@@ -219,10 +229,14 @@ impl Ctx {
                 })
                 .collect(),
             dates: Dates {
-                report: pattern("dateformat.report"),
-                annotation: pattern("dateformat.annotation"),
+                report: pattern(own, "dateformat.report"),
+                annotation: pattern(None, "dateformat.annotation"),
             },
-            recur_indicator: cfg.settings.get("recurrence.indicator").cloned(),
+            recur_indicator: cfg
+                .settings
+                .get("recurrence.indicator")
+                .filter(|v| !v.is_empty())
+                .cloned(),
             indicators: Indicators {
                 active: Some(cfg.indicator("active.indicator")),
                 tag: Some(cfg.indicator("tag.indicator")),
@@ -719,6 +733,50 @@ pub struct Table {
     pub empty: Vec<bool>,
 }
 
+/// What a front end sends for a table's cells instead of a context of its own making: the taskrc as parsed, the report
+/// shown, `settings.json`'s appearance, and the clock as the device has it. The engine makes the context
+/// ([`Ctx::of`]).
+#[derive(Deserialize)]
+pub struct View {
+    config: crate::taskrc::Config,
+    #[serde(default)]
+    report: Option<String>,
+    #[serde(default)]
+    transformations: Vec<Rule>,
+    #[serde(default)]
+    id_fallback: bool,
+    now: i64,
+    tz: i32,
+    #[serde(default)]
+    offsets: Vec<(i64, i32)>,
+}
+
+/// A table's context as a front end gives it: a [`View`] the engine makes it from, or one made already (a test's, or
+/// a screen not moved yet).
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum Given {
+    View(Box<View>),
+    Ctx(Box<Ctx>),
+}
+
+impl Given {
+    pub fn ctx(self) -> Ctx {
+        match self {
+            Given::View(v) => Ctx::of(
+                &v.config,
+                v.report.as_deref(),
+                &v.transformations,
+                v.id_fallback,
+                v.now,
+                v.tz,
+                v.offsets,
+            ),
+            Given::Ctx(c) => *c,
+        }
+    }
+}
+
 /// The cells of a table.
 pub fn format(cols: &[Col], rows: &[Row], ctx: &Ctx) -> Table {
     // Compiled once for the whole table.
@@ -784,6 +842,35 @@ fn value_of(col: &Col, row: &Row) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_view_is_made_into_the_context_every_front_end_shares() {
+        // The taskrc as a front end holds it (no report name inside, a UDA's defaults), the report shown, the clock.
+        let view = json!({
+            "config": {
+                "settings": { "dateformat": "D.M.Y", "recurrence.indicator": "" },
+                "reports": { "next": { "dateformat": "M/D/Y" } },
+                "udas": { "size": { "name": "size", "type": "string", "values": ["S", "M"] } },
+            },
+            "report": "next",
+            "transformations": [],
+            "id_fallback": true,
+            "now": 0,
+            "tz": 0,
+        });
+        let Ok(given) = serde_json::from_value::<Given>(view) else {
+            panic!("a view is read")
+        };
+        let ctx = given.ctx();
+        // The report's own `dateformat` first, then `dateformat` for the annotations.
+        assert_eq!(ctx.dates.report.as_ref().map(|p| p.pattern.as_str()), Some("M/D/Y"));
+        assert_eq!(ctx.dates.annotation.as_ref().map(|p| p.pattern.as_str()), Some("D.M.Y"));
+        // An empty indicator is none; the taskrc's colours include Taskwarrior's own defaults.
+        assert_eq!(ctx.recur_indicator, None);
+        assert!(ctx.colors.contains_key("uda.priority.H"));
+        assert!(ctx.id_fallback);
+        assert!(ctx.udas.contains_key("size"));
+    }
 
     // 2026-10-07 12:30:00 UTC.
     const NOW: i64 = 1_791_376_200;

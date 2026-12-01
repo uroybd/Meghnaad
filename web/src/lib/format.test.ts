@@ -202,3 +202,26 @@ describe('a table made a few rows at a time', () => {
     expect(emptyColumns(cols, rows, ctx)).toEqual(formatTable(cols, rows, ctx).empty);
   });
 });
+
+describe('the context the engine makes (spec 0042)', () => {
+  const config = {
+    settings: { dateformat: 'D.M.Y' },
+    reports: { next: { dateformat: 'M/D/Y' } },
+    udas: { size: { name: 'size', type: 'string', label: null, values: ['S', 'M'], default: null, indicator: null } },
+    contexts: {},
+    active_context: null,
+    urgency: {},
+  } as unknown as NonNullable<Ctx['config']>;
+  const view: Ctx = { now: NOW, tz: 0, config, report: 'next' };
+
+  it('takes the report’s own dateformat first, and the taskrc’s for another report', () => {
+    const due = col('due', 'date');
+    expect(cell(due, row({ due: NOW + DAY }), view).text).toBe('10/08/2026');
+    expect(cell(due, row({ due: NOW + DAY }), { ...view, report: 'list' }).text).toBe('08.10.2026');
+  });
+
+  it('styles from the taskrc with Taskwarrior’s own defaults, and places a choice', () => {
+    expect(cell(col('priority'), row({ priority: 'H' }), view).look?.style).toMatchObject({ fg: 255 });
+    expect(pillPlace(cell(col('size'), row({ extra: { size: 'M' } }), view).look)).toBe(1);
+  });
+});

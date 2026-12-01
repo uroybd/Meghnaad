@@ -160,6 +160,22 @@ class FormatTest {
     }
 
     @Test
+    fun theEngineMakesTheContextFromTheTaskrcAndTheReport() {
+        val config = ConfigBody(
+            settings = mapOf("dateformat" to "D.M.Y"),
+            reports = mapOf("next" to ReportCfg(dateformat = "M/D/Y")),
+            udas = mapOf("size" to UdaDef(name = "size", values = listOf("S", "M"))),
+        )
+        val view = ctx.copy(config = config, report = "next")
+        // The report's own `dateformat` comes first; another report has the taskrc's.
+        assertEquals("10/08/2026", cell(col("due", "date"), row(due = now + day), view).text)
+        assertEquals("08.10.2026", cell(col("due", "date"), row(due = now + day), view.copy(report = "list")).text)
+        // Taskwarrior's own colour for a high priority, which the taskrc did not set; a choice's place.
+        assertEquals(Resolved(fg = 255), cell(col("priority"), row(priority = "H"), view).look?.style)
+        assertEquals(1, cell(col("size"), row(extra = mapOf("size" to "M")), view).look.pillPlace())
+    }
+
+    @Test
     fun aLongReportMakesOnlyTheRowsReachedAChunkAtATime() {
         val rows = (0 until CHUNK + 20).map { row(description = "t$it", id = it + 1) }
         val result = ReportResult(report = "next", columns = listOf(col("description")), rows = rows)

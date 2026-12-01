@@ -476,7 +476,7 @@ mod tests {
             kind: String::new(),
         };
         let rows = [set.row(&all[1], &clock), set.row(&all[3], &clock)];
-        let ctx = crate::cells::Ctx::of(&cfg, &[], false, clock.now, 0, Vec::new());
+        let ctx = crate::cells::Ctx::of(&cfg, None, &[], false, clock.now, 0, Vec::new());
         let table = crate::cells::format(&[col("status", "short"), col("depends", "count")], &rows, &ctx);
         let texts: Vec<Vec<&str>> = table
             .cells

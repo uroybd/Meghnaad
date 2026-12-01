@@ -54,8 +54,9 @@ const row = (description: string, priority: string | null, style?: Row['style'])
     style,
   }) as Row;
 
-function draw(rows: Row[], colors: Record<string, { fg?: number; bold?: boolean }> = {}, selectable = false) {
-  store.config = { colors, config: { udas: {}, settings: {}, reports: {} } } as unknown as ConfigResponse;
+/** The table of `rows`, with `colors` the taskrc's colour lines (`color.uda.priority.H: 'bold red'`), as its config holds them. */
+function draw(rows: Row[], colors: Record<string, string> = {}, selectable = false) {
+  store.config = { colors: {}, config: { udas: {}, settings: colors, reports: {} } } as unknown as ConfigResponse;
   const result: ReportResult = {
     kind: 'report',
     report: 'next',
@@ -81,8 +82,8 @@ describe('the priority cell', () => {
   it('has the colour of its own priority, whatever the rest of the row looks like', () => {
     // A row that is due soon has the white (7) row colour; the priority cell keeps its own.
     draw([row('soon', 'H', { fg: 7 }), row('plain', 'M'), row('none', null, { fg: 7 })], {
-      'uda.priority.H': { fg: 1, bold: true },
-      'uda.priority.M': { fg: 3 },
+      'color.uda.priority.H': 'bold red',
+      'color.uda.priority.M': 'yellow',
     });
     const h = cellOf('soon', 'priority');
     expect(h.style.color).not.toBe('');
@@ -96,8 +97,9 @@ describe('the priority cell', () => {
     expect(m.style.color).not.toBe(h.style.color);
   });
 
-  it('is left alone when there is no colour for the priority, or no priority', () => {
-    draw([row('low', 'L'), row('none', null)], { 'uda.priority.H': { fg: 1 } });
+  it('is left alone when the taskrc switches its colour off, or there is no priority', () => {
+    // Taskwarrior's own default colours the low priority (color245); an empty line switches it off.
+    draw([row('low', 'L'), row('none', null)], { 'color.uda.priority.L': '' });
     expect(cellOf('low', 'priority').style.color).toBe('');
     expect(cellOf('none', 'priority').style.color).toBe('');
   });
