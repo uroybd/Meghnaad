@@ -18,6 +18,18 @@ const val TASKWARRIOR_DEFAULT_COMMAND = "next"
  * `list`), as a bare `task` runs it. Where it names none (a command such as `summary`), `next` when there is one, else the
  * first report (reportList.ts).
  */
+/**
+ * The report a calendar day opens its tasks in: `calendar.details.report`, the one `task calendar` prints the months' tasks
+ * with under `calendar.details=full` (`list` unless the taskrc says), else the default report when that is gone (reportList.ts).
+ */
+fun calendarReport(settings: Map<String, String>?, reports: List<ReportMeta>): String {
+    val named = settings?.get("calendar.details.report")?.trim()?.ifEmpty { null } ?: TASKWARRIOR_CALENDAR_REPORT
+    return if (reports.any { it.name == named }) named else defaultReport(settings, reports)
+}
+
+/** `calendar.details.report`'s default in Taskwarrior. */
+const val TASKWARRIOR_CALENDAR_REPORT = "list"
+
 fun defaultReport(settings: Map<String, String>?, reports: List<ReportMeta>): String {
     val line = settings?.get("default.command")?.trim()?.ifEmpty { null } ?: TASKWARRIOR_DEFAULT_COMMAND
     splitWords(line).firstOrNull { w -> reports.any { it.name == w } }?.let { return it }

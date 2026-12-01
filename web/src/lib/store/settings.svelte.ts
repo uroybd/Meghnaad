@@ -41,7 +41,12 @@ import {
 } from '../keymap';
 import { lucide } from '../lucideLib.svelte';
 import { loadChoices, NO_CONTEXT, saveChoices, type Scope } from '../pageContext';
-import { defaultReport as defaultReportOf, isHiddenReport, offeredReports as pickable } from '../reportList';
+import {
+  calendarReport,
+  defaultReport as defaultReportOf,
+  isHiddenReport,
+  offeredReports as pickable,
+} from '../reportList';
 import { settingsData } from '../settingsData.svelte';
 import type { ConfigResponse, ReportMeta } from '../types';
 import { StoreBase } from './base.svelte';
@@ -147,6 +152,8 @@ export abstract class SettingsStore extends StoreBase {
   reports = $derived<ReportMeta[]>(this.config?.reports ?? []);
   /** The report a page opens when nothing names one: the one `default.command` names (`reportList.ts`). */
   defaultReport = $derived(defaultReportOf(this.config?.config.settings, this.reports));
+  /** The report a calendar day opens its tasks in: `calendar.details.report`'s (`reportList.ts`). */
+  calendarReport = $derived(calendarReport(this.config?.config.settings, this.reports));
   /** Reports named `_something` are hidden helpers: left out of the lists to pick from unless this is on. */
   showHiddenReports = $state(readFlag(SHOW_HIDDEN_KEY));
   /** The reports to pick from (the sidebar, the Tasks page's report box). */

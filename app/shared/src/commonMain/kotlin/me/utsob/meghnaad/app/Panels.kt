@@ -125,7 +125,7 @@ fun SummaryView(store: Store, result: SummaryResult) {
     val colors = MaterialTheme.colorScheme
     val track = store.styleOf("summary.background")?.tintSource(extras.dark)?.copy(alpha = 0.3f) ?: colors.surfaceVariant
     val fill = store.styleOf("summary.bar")?.tintSource(extras.dark) ?: extras.ok
-    val show = { row: SummaryRow -> store.focusReport("list", listOf(if (row.project.isNotEmpty()) "project:${row.project}" else "project:")) }
+    val show = { row: SummaryRow -> store.focusReport(store.defaultReport, listOf(if (row.project.isNotEmpty()) "project:${row.project}" else "project:")) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     if (maxWidth > TABLE_FROM) {
         // The web's table: the project, three numbers and the bar with its 0% and 100% at the ends.
@@ -204,7 +204,7 @@ fun CalendarView(store: Store, entry: Entry?, result: CalendarResult) {
             return
         }
         picked = null
-        if (tasks) store.focusReport("list", listOf(if (d.due != null) "due:$day" else "scheduled:$day"))
+        if (tasks) store.focusReport(store.calendarReport, listOf(if (d.due != null) "due:$day" else "scheduled:$day"))
     }
 
     fun describe(m: CalendarMonth, d: CalendarDay): String {

@@ -256,6 +256,9 @@ class Store(
     /** The report a page opens when nothing names one: the one `default.command` names ([defaultReport]). */
     val defaultReport: String get() = defaultReport(config?.config?.settings, reports)
 
+    /** The report a calendar day opens its tasks in: `calendar.details.report`'s ([calendarReport]). */
+    val calendarReport: String get() = calendarReport(config?.config?.settings, reports)
+
     /** Reports named `_something` are hidden helpers: left out of the lists to pick from unless this is on. */
     var showHiddenReports by mutableStateOf(prefs.get(SHOW_HIDDEN_KEY) == "1")
         private set

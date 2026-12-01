@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import CalendarView from './CalendarView.svelte';
 import { store } from './store.svelte';
-import type { CalendarDay, CalendarResult } from './types';
+import type { CalendarDay, CalendarResult, ConfigResponse } from './types';
 
 let app: ReturnType<typeof mount> | null = null;
+/** The reports there are, and the taskrc's settings: a day opens its tasks in `calendar.details.report`'s report. */
+const withConfig = (settings: Record<string, string> = {}) => {
+  store.config = {
+    reports: [{ name: 'next' }, { name: 'list' }, { name: 'mine' }],
+    config: { settings },
+  } as unknown as ConfigResponse;
+};
+beforeEach(() => withConfig());
 afterEach(() => {
+  store.config = null;
   if (app) unmount(app);
   app = null;
   document.body.innerHTML = '';
@@ -78,12 +87,13 @@ describe('holidays on the calendar', () => {
     expect(document.querySelector('.picked')).toBeNull();
   });
 
-  it('goes straight to the tasks on a due day that is no holiday', () => {
+  it('goes straight to the tasks on a due day that is no holiday, in calendar.details.report', () => {
+    withConfig({ 'calendar.details.report': 'mine' });
     const focus = vi.spyOn(store, 'focusReport').mockImplementation(() => undefined);
     show([day(24, { due: 'due' })]);
     document.querySelector<HTMLButtonElement>('td.day button')?.click();
     flushSync();
-    expect(focus).toHaveBeenCalledWith('list', ['due:2026-12-24']);
+    expect(focus).toHaveBeenCalledWith('mine', ['due:2026-12-24']);
     expect(document.querySelector('.picked')).toBeNull();
   });
 });

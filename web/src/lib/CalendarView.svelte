@@ -27,7 +27,7 @@
       return;
     }
     picked = null;
-    if (tasks) store.focusReport('list', [d.due ? `due:${day}` : `scheduled:${day}`]);
+    if (tasks) store.focusReport(store.calendarReport, [d.due ? `due:${day}` : `scheduled:${day}`]);
   }
 
   function describe(m: CalendarMonth, d: CalendarDay): string {

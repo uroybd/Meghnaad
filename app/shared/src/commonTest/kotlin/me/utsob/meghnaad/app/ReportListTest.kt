@@ -44,4 +44,13 @@ class ReportListTest {
         assertEquals("next", defaultReport(mapOf("default.command" to "summary"), all))
         assertEquals("list", defaultReport(mapOf("default.command" to "summary"), listOf("list", "ls").map { ReportMeta(name = it) }))
     }
+
+    @Test
+    fun aCalendarDaysReportIsCalendarDetailsReport() {
+        val all = listOf("next", "list", "my_report").map { ReportMeta(name = it) }
+        assertEquals("list", calendarReport(emptyMap(), all))
+        assertEquals("my_report", calendarReport(mapOf("calendar.details.report" to "my_report"), all))
+        assertEquals("my_report", calendarReport(mapOf("calendar.details.report" to "gone", "default.command" to "my_report"), all))
+        assertEquals("next", calendarReport(emptyMap(), listOf(ReportMeta(name = "next"))))
+    }
 }

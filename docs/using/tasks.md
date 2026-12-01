@@ -152,14 +152,15 @@ batches of 120 tasks, so `undo` takes it back a batch at a time.
 ## Summary
 
 Each project's tasks remaining, their average age, how much is complete and a bar, with sub-projects indented. A
-project's name opens its tasks in the Tasks view. `summary.all.projects=1` includes finished projects.
+project's name opens its tasks in the Tasks view, in the report `default.command` names. `summary.all.projects=1` includes finished projects.
 
 ## Calendar
 
 Months with week numbers, today, weekends, holidays, and the days with something due (green; today in purple; overdue
 in red) or scheduled. It takes Taskwarrior's arguments (`calendar y`, `calendar due`, `calendar 3 2027`, `calendar march
 2027`) in its box, and has buttons for earlier, later, today, a year and "from the first due date". A filter-shaped word
-(`project:Work`) narrows which tasks colour the days. Click a day to see what is due in the `list` report.
+(`project:Work`) narrows which tasks colour the days. Click a day to see what is due in the report `calendar.details.report` names (`list` unless your taskrc says
+otherwise), as `task calendar` does with `calendar.details=full`.
 
 **Holidays** are defined in the taskrc as `holiday.<id>.name` and `.date` (or `.start` and `.end`), in the taskrc itself
 or a file it includes (`include holidays/en-US.rc`). **Settings → taskrc → Add holidays** makes that file for you. With

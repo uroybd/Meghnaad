@@ -153,7 +153,7 @@ The `calendar` command takes Taskwarrior's arguments (`calendar`, `calendar y`, 
 | `dateformat.edit` | N/A | There is no `task edit` text file; the editor form has date pickers |
 | `dateformat.holiday`, `holiday.<name>.name`, `.date`, `.start`, `.end` | Done | A holiday is one `date`, or a stretch from `start` to `end`. Dates are read in `dateformat.holiday` (default `YMD`; the numeric parts `Y y M m D d` and separators work). `easter`, `goodfriday`, `eastermonday`, `ascension` and `pentecost` work too and, as in Taskwarrior, mean the *next* one from today. Taskwarrior's own ids (`holiday.en-US1.name`, with a dash) are read. `include holidays.en-US.rc` works: add that file to the folder and include it from the main taskrc, or use **Add holidays**, which fetches the current years from Holidata, Nager.Date or a public `.ics` calendar and writes the file. (The `holidays.*.rc` files that ship with Taskwarrior hold only 2021 and 2022) |
 | `calendar.details` | Done | `sparse` (default) colours the days that have something due or scheduled; `full` also lists what is due in the months shown, using `calendar.details.report`; `none` turns the colouring off |
-| `calendar.details.report` | Done | The report that list uses (default `list`) |
+| `calendar.details.report` | Done | The report that list uses (default `list`); a day picked on the Calendar page opens its tasks in it too |
 | `calendar.holidays` | Done | `none` (default), `sparse` (colour the holiday days) or `full` (also list them; here a day's tooltip, or a tap, names its holidays too). Whatever the setting, a due or scheduled date set on a holiday is flagged in the form and the console |
 | `calendar.legend` | Done | On by default |
 | `calendar.monthsperline` | Done | How many months a bare `calendar` shows. A browser has no width in characters, so the default is 3 and the months wrap to fit |
@@ -232,7 +232,7 @@ inheritance rules, which follow Taskwarrior's source.
 
 | Option | Status | Remark |
 | --- | --- | --- |
-| `default.command` | Done | Used when a command line has no command. Falls back to `next` |
+| `default.command` | Done | Used when a command line has no command. Falls back to `next`. The report it names is also what a page opens where nothing names one: the home page left unset, a board's table or a kanban without a report, a project picked on Summary |
 | `uda.<name>.default` | Done | Applied by `add` when the UDA isn't given |
 | `default.project` | Done | Applied by `add` when the task has no project of its own, after the active context's `write` rule. Not applied by `modify` |
 | `default.due` | Done | Applied by `add` when no `due` is given. A duration (`3d`) is counted from now, and a date word (`eow`, `2030-01-01`) is read like the same word typed as `due:`. A recurring task still needs its own `due`, as in Taskwarrior. A value that can't be read is dropped with a warning on import |

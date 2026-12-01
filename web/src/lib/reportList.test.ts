@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultReport, isHiddenReport, offeredReports } from './reportList';
+import { calendarReport, defaultReport, isHiddenReport, offeredReports } from './reportList';
 import type { ReportMeta } from './types';
 
 const r = (name: string): ReportMeta => ({ name, description: null, columns: [], filter: null, sort: null });
@@ -39,5 +39,19 @@ describe('the default report', () => {
     expect(defaultReport(undefined, [])).toBe('next');
     expect(defaultReport({ 'default.command': 'summary' }, ALL)).toBe('next');
     expect(defaultReport({ 'default.command': 'summary' }, [r('list'), r('ls')])).toBe('list');
+  });
+});
+
+describe("a calendar day's report", () => {
+  it('is calendar.details.report, list unless the taskrc says', () => {
+    expect(calendarReport({}, ALL)).toBe('list');
+    expect(calendarReport({ 'calendar.details.report': 'my_report' }, ALL)).toBe('my_report');
+  });
+
+  it('is the default report when that one is gone', () => {
+    expect(calendarReport({ 'calendar.details.report': 'gone', 'default.command': 'my_report' }, ALL)).toBe(
+      'my_report',
+    );
+    expect(calendarReport({}, [r('next')])).toBe('next');
   });
 });

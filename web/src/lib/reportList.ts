@@ -22,6 +22,18 @@ export const TASKWARRIOR_DEFAULT_COMMAND = 'next';
  * is `list`), as a bare `task` runs it. Where it names none (a command such as `summary`), `next` when there is one, else
  * the first report.
  */
+/**
+ * The report a calendar day opens its tasks in: `calendar.details.report`, the one `task calendar` prints the months'
+ * tasks with under `calendar.details=full` (`list` unless the taskrc says), else the default report when that is gone.
+ */
+export function calendarReport(settings: Record<string, string> | undefined, reports: ReportMeta[]): string {
+  const named = settings?.['calendar.details.report']?.trim() || TASKWARRIOR_CALENDAR_REPORT;
+  return reports.some((r) => r.name === named) ? named : defaultReport(settings, reports);
+}
+
+/** `calendar.details.report`'s default in Taskwarrior. */
+export const TASKWARRIOR_CALENDAR_REPORT = 'list';
+
 export function defaultReport(settings: Record<string, string> | undefined, reports: ReportMeta[]): string {
   const line = settings?.['default.command']?.trim() || TASKWARRIOR_DEFAULT_COMMAND;
   const named = splitWords(line).find((w) => reports.some((r) => r.name === w));
