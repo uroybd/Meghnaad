@@ -371,6 +371,9 @@ fn case(text: &str, from: Style, to: Target) -> String {
             _ => join(&text.split_whitespace().collect::<Vec<_>>(), to),
         };
     }
+    if one_word(text, from) {
+        return join(&[text], to);
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while !rest.is_empty() {
@@ -391,6 +394,23 @@ fn case(text: &str, from: Style, to: Target) -> String {
         rest = &rest[end..];
     }
     out
+}
+
+/// Whether the whole of `text` is one word that `style` would write with no separator or hump: `review` in snake,
+/// kebab or camel, `Review` in pascal. A field holding only that (a UDA's value) is that style's one-word form; the same
+/// word inside longer text is plain prose and is left alone.
+fn one_word(text: &str, style: Style) -> bool {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else { return false };
+    let rest_lower = chars.all(|c| c.is_lowercase() || c.is_numeric());
+    let lower = first.is_lowercase() && rest_lower;
+    let capital = first.is_uppercase() && rest_lower;
+    match style {
+        Style::Snake | Style::Kebab | Style::Camel => lower,
+        Style::Pascal => capital,
+        Style::Any => lower || capital,
+        Style::Words => false,
+    }
 }
 
 /// `text` with `f` run on each word between spaces, the spaces kept.
@@ -768,6 +788,14 @@ mod tests {
         assert_eq!(camel.apply("d", None, "wait-list"), "waitList");
         let constant = kind(serde_json::json!({ "kind": "case", "from": "pascal", "to": "constant", "fields": ["d"] }));
         assert_eq!(constant.apply("d", None, "InProgress iPhone"), "IN_PROGRESS iPhone");
+        // A field that is one word is that word in the style; the same word in longer text is prose.
+        assert_eq!(snake.apply("jira", None, "review"), "Review");
+        assert_eq!(snake.apply("jira", None, "review it"), "review it");
+        assert_eq!(snake.apply("jira", None, "Review"), "Review");
+        assert_eq!(any.apply("description", None, "Hello"), "hello");
+        assert_eq!(constant.apply("d", None, "Review"), "REVIEW");
+        assert_eq!(constant.apply("d", None, "review"), "review");
+        assert_eq!(camel.apply("d", None, "BOR"), "BOR");
         // Nothing to change: the text is lent back.
         assert!(matches!(snake.apply("jira", None, "plain words"), Cow::Borrowed(_)));
     }

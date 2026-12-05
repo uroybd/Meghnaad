@@ -230,7 +230,9 @@ For **Change case**, `from` is `any` (the default: any word in one of the four s
 `kebab` (`wait-list`), `camel` (`inProgress`), `pascal` (`InProgress`), or `words`, which takes the whole text as one
 phrase split by spaces. `to` is `lower`, `upper`, `title`, `sentence` (each word joined by a space), or `camel`,
 `pascal`, `snake`, `kebab`, `constant`. A word only counts as `snake` or `kebab` when each part starts with a letter, so
-`BOR-23434` and `2026-11-30` are left as they are.
+`BOR-23434` and `2026-11-30` are left as they are. A field whose whole value is one word counts as that word in the
+style (`review` as `snake`, `kebab` or `camel`, `Review` as `pascal`), so a state UDA shows `review` as `Review` beside
+`in_progress` as `In Progress`; the same word inside longer text is left alone.
 
 ```json
 { "appearance": { "transformations": [
