@@ -1366,22 +1366,28 @@ fn task_info(f: &mut Frame, app: &App, info: &crate::info::Info, area: Rect) {
         .max()
         .unwrap_or(0)
         .min(20);
+    // What a value has beside its label: it wraps within that, so its later lines stay under its first.
+    let room = usize::from(body.width).saturating_sub(label_width + 2).max(1);
     let mut lines: Vec<Line<'static>> = Vec::new();
     for e in entries {
         let value: Vec<Line<'static>> = match &e.shown {
-            Shown::Text(t) => t.lines().map(|l| Line::from(l.to_owned())).collect(),
-            Shown::Dim(t) => vec![Line::from(t.clone()).quiet()],
+            Shown::Text(t) => t
+                .lines()
+                .flat_map(|l| md::wrap(vec![Span::from(l.to_owned())], room))
+                .collect(),
+            Shown::Dim(t) => md::wrap(vec![Span::styled(t.clone(), theme::dim())], room),
             Shown::Choice(name, v, label, at) => {
                 vec![Line::from(theme::pill(
                     label,
                     theme::choice(name, v, *at, &app.cfg.settings),
                 ))]
             }
-            Shown::Tree(tree) => md::lines(tree, Style::default()),
-            Shown::Card(c) => {
-                let room = usize::from(body.width).saturating_sub(label_width + 2).min(64);
-                info_card(c, room, crate::kanbanui::priority_colour(app, c.priority.as_deref()))
-            }
+            Shown::Tree(tree) => md::lines_in(tree, Style::default(), Some(room)),
+            Shown::Card(c) => info_card(
+                c,
+                room.min(64),
+                crate::kanbanui::priority_colour(app, c.priority.as_deref()),
+            ),
         };
         for (i, l) in value.into_iter().enumerate() {
             let label = if i == 0 { e.label.as_str() } else { "" };

@@ -253,6 +253,13 @@ nothing in it is left out.
 | Annotations | `a` | Each note with its date, drawn as Markdown; the journal's own notes are in the Time log instead |
 | Unknown properties | `u` | What the task holds that no UDA in your taskrc defines |
 
+A value wraps within its own column, each later line under its first, and Markdown in it is drawn rather than shown as
+typed: a heading in its level's colour on a shaded ground, numbered `①` to `⑥` and set in a step per level; bold,
+italic and struck words; inline code and code blocks on a shade; bullets that change with depth (`●` `○` `◆` `◇`);
+checklists as `☐` and `☑`; a quote behind a bar; and `---` as a rule across the column. With Nerd Font on, a link has a
+globe (a web address) or a chain before it. A table's cell draws the same Markdown on one line or a few, without the
+wrapping and the ground across it.
+
 `[` `]` go to the tab before and the next, and the moves scroll the tab, each keeping its place. `i` shows `task info`
 as `task` prints it, for what the tabs leave out (its history of changes, among others). The Tasks page's keys for a
 task work here on this one, and close the info: `m` (or `M`) opens it in the full form (`:info modify` too), `D` marks it

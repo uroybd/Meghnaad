@@ -21,3 +21,4 @@ serde_json = "1"
 thiserror = "2"
 tc-core = { path = "../tc-core" }
 terminal-colorsaurus = "1"
+unicode-width = "0.2"

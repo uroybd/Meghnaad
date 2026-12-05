@@ -8,11 +8,12 @@
 
 use crate::theme;
 use ratatui::buffer::{Buffer, CellDiffOption};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::cell::{Cell, RefCell};
 use std::num::NonZeroU16;
 use tc_core::markdown::Node;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 thread_local! {
     /// The links drawn this frame, in order: the words shown, and where they go.
@@ -76,11 +77,43 @@ fn link_style() -> Style {
     theme::current().accent.add_modifier(Modifier::UNDERLINED)
 }
 
-/// The lines of a tree, each in `base` under what the tree adds.
+/// A heading's number before it, by its level, as a Markdown viewer marks one.
+const HEADING_MARKS: [&str; 6] = ["①", "②", "③", "④", "⑤", "⑥"];
+/// A heading's colour, by its level: the terminal's own, so they follow its palette.
+const HEADING_COLOURS: [Color; 6] = [
+    Color::Blue,
+    Color::Yellow,
+    Color::Green,
+    Color::Cyan,
+    Color::Magenta,
+    Color::LightBlue,
+];
+/// A bullet, by how deep its list is.
+const BULLETS: [&str; 4] = ["●", "○", "◆", "◇"];
+
+fn heading_style(level: usize) -> Style {
+    let s = Style::new().add_modifier(Modifier::BOLD);
+    if theme::current().mono {
+        return s;
+    }
+    s.fg(HEADING_COLOURS[level.saturating_sub(1).min(5)])
+}
+
+/// The lines of a tree, each in `base` under what the tree adds, as long as they come (a table's cell).
 pub fn lines(nodes: &[Node], base: Style) -> Vec<Line<'static>> {
+    lines_in(nodes, base, None)
+}
+
+/// The lines of a tree `width` columns wide where one is given: each line wrapped at a space, its later lines indented
+/// as the first is (under a bullet's text, beside a quote's bar), and a heading's and a code block's ground across it.
+pub fn lines_in(nodes: &[Node], base: Style, width: Option<usize>) -> Vec<Line<'static>> {
     let mut out = Vec::new();
     for n in nodes {
-        block(n, base, &mut out);
+        // With room to spare (not a table's cell), a heading after something has a blank line before it.
+        if n.t == "h" && width.is_some() && !out.is_empty() {
+            out.push(Line::default());
+        }
+        block(n, base, 0, width, &mut out);
     }
     if out.is_empty() {
         out.push(Line::default());
@@ -88,61 +121,180 @@ pub fn lines(nodes: &[Node], base: Style) -> Vec<Line<'static>> {
     out
 }
 
-fn block(n: &Node, base: Style, out: &mut Vec<Line<'static>>) {
+fn block(n: &Node, base: Style, depth: usize, width: Option<usize>, out: &mut Vec<Line<'static>>) {
     match n.t {
-        "p" => out.extend(inline_lines(&n.c, base)),
-        "h" => out.extend(inline_lines(&n.c, base.add_modifier(Modifier::BOLD))),
+        "p" => out.extend(wrapped(inline_rows(&n.c, base), width)),
+        "h" => {
+            let level = n.n.map_or(1, |l| usize::try_from(l).unwrap_or(1)).clamp(1, 6);
+            let style = base.patch(heading_style(level));
+            let indent = " ".repeat(level - 1);
+            let mark = Span::styled(format!("{indent}{} ", HEADING_MARKS[level - 1]), style);
+            let inner = width.map(|w| w.saturating_sub(mark.width()));
+            let mut lines = Vec::new();
+            prefixed(wrapped(inline_rows(&n.c, style), inner), mark, &mut lines);
+            out.extend(lines.into_iter().map(|l| band(l, width)));
+        }
         "ul" | "ol" => {
             for (i, item) in n.c.iter().enumerate() {
+                let nerd = NERD.with(Cell::get);
                 let marker = match (item.done, n.t) {
-                    (Some(true), _) => "[x] ".to_owned(),
-                    (Some(false), _) => "[ ] ".to_owned(),
-                    (None, "ol") => format!("{}. ", u64::from(n.n.unwrap_or(1)) + i as u64),
-                    (None, _) => "• ".to_owned(),
+                    (Some(true), _) => Span::styled(if nerd { "\u{f0c52} " } else { "☑ " }, theme::ok()),
+                    (Some(false), _) => Span::styled(if nerd { "\u{f0131} " } else { "☐ " }, theme::accent()),
+                    (None, "ol") => {
+                        Span::styled(format!("{}. ", u64::from(n.n.unwrap_or(1)) + i as u64), theme::accent())
+                    }
+                    (None, _) => Span::styled(format!("{} ", BULLETS[depth % BULLETS.len()]), theme::accent()),
                 };
-                let mut inner = Vec::new();
+                let inner = width.map(|w| w.saturating_sub(marker.width()));
+                let mut lines = Vec::new();
                 for b in &item.c {
-                    block(b, base, &mut inner);
+                    block(b, base, depth + 1, inner, &mut lines);
                 }
-                prefixed(inner, &marker, out);
+                prefixed(lines, marker, out);
             }
         }
         "q" => {
             let mut inner = Vec::new();
             for b in &n.c {
-                block(b, base, &mut inner);
+                block(b, base, depth, width.map(|w| w.saturating_sub(2)), &mut inner);
             }
             for l in inner {
-                let mut spans = vec![Span::styled("│ ", theme::dim())];
+                let mut spans = vec![Span::styled("▌ ", theme::accent())];
                 spans.extend(l.spans);
                 out.push(Line::from(spans));
             }
         }
-        "pre" => out.extend(
-            n.s.as_deref()
-                .unwrap_or_default()
-                .lines()
-                .map(|l| Line::styled(l.to_owned(), base.patch(theme::dim()))),
-        ),
-        "hr" => out.push(Line::styled("───", theme::dim())),
-        _ => out.extend(inline_lines(std::slice::from_ref(n), base)),
+        "pre" => {
+            let code = base.patch(theme::badge_value());
+            if let Some(lang) = n.lang.as_deref().filter(|l| !l.is_empty()) {
+                out.push(band(
+                    Line::from(Span::styled(format!(" {lang}"), code.patch(theme::dim()))),
+                    width,
+                ));
+            }
+            for l in n.s.as_deref().unwrap_or_default().lines() {
+                let rows = vec![vec![Span::styled(format!(" {l}"), code)]];
+                out.extend(wrapped(rows, width).into_iter().map(|l| band(l, width)));
+            }
+        }
+        "hr" => out.push(Line::styled("─".repeat(width.unwrap_or(3)), theme::border(false))),
+        _ => out.extend(wrapped(inline_rows(std::slice::from_ref(n), base), width)),
     }
 }
 
 /// `inner` with `marker` before its first line and as many spaces before the rest.
-fn prefixed(inner: Vec<Line<'static>>, marker: &str, out: &mut Vec<Line<'static>>) {
-    let pad = " ".repeat(marker.chars().count());
-    for (i, l) in inner.into_iter().enumerate() {
-        let mut spans = vec![Span::raw(if i == 0 { marker.to_owned() } else { pad.clone() })];
+fn prefixed(inner: Vec<Line<'static>>, marker: Span<'static>, out: &mut Vec<Line<'static>>) {
+    let pad = " ".repeat(marker.width());
+    let mut first = Some(marker);
+    for l in inner {
+        let mut spans = vec![first.take().unwrap_or_else(|| Span::raw(pad.clone()))];
         spans.extend(l.spans);
         out.push(Line::from(spans));
     }
 }
 
-fn inline_lines(nodes: &[Node], base: Style) -> Vec<Line<'static>> {
-    let mut lines = vec![Vec::new()];
-    inlines(nodes, base, &mut lines);
+/// `line` on a heading's or a code block's ground, across `width` where one is given.
+fn band(line: Line<'static>, width: Option<usize>) -> Line<'static> {
+    let ground = theme::badge_value();
+    let used = line.width();
+    let mut spans: Vec<Span<'static>> = line.spans.into_iter().map(|s| s.patch_style(ground)).collect();
+    if let Some(w) = width.filter(|w| *w > used) {
+        spans.push(Span::styled(" ".repeat(w - used), ground));
+    }
+    Line::from(spans)
+}
+
+/// The rows of inline nodes, a row for each line break in them.
+fn inline_rows(nodes: &[Node], base: Style) -> Vec<Vec<Span<'static>>> {
+    let mut rows = vec![Vec::new()];
+    inlines(nodes, base, &mut rows);
+    rows
+}
+
+/// `rows` as lines, each wrapped to `width` where one is given.
+fn wrapped(rows: Vec<Vec<Span<'static>>>, width: Option<usize>) -> Vec<Line<'static>> {
+    match width {
+        Some(w) => rows.into_iter().flat_map(|r| wrap(r, w)).collect(),
+        None => rows.into_iter().map(Line::from).collect(),
+    }
+}
+
+/// `spans` as lines at most `width` columns wide, broken at a space (the space dropped), or inside a word longer than a
+/// line. The spaces a line starts with are kept: they are its indent.
+pub fn wrap(spans: Vec<Span<'static>>, width: usize) -> Vec<Line<'static>> {
+    let width = width.max(1);
+    let mut lines: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut used = 0;
+    for span in spans {
+        let style = span.style;
+        let mut pieces: Vec<&str> = Vec::new();
+        let mut start = 0;
+        let content = span.content.as_ref();
+        for (i, c) in content.char_indices().skip(1) {
+            let prev = content[..i].chars().next_back().is_some_and(char::is_whitespace);
+            if prev != c.is_whitespace() {
+                pieces.push(&content[start..i]);
+                start = i;
+            }
+        }
+        if start < content.len() {
+            pieces.push(&content[start..]);
+        }
+        for piece in pieces {
+            let w = piece.width();
+            let space = piece.chars().all(char::is_whitespace);
+            // A line that wrapped does not start with the space it wrapped at.
+            if space && used == 0 && lines.len() > 1 {
+                continue;
+            }
+            if used + w <= width {
+                push_piece(&mut lines, piece, style);
+                used += w;
+            } else if space {
+                // A break: the space is dropped, and the next word starts the line after.
+                lines.push(Vec::new());
+                used = 0;
+            } else {
+                if used > 0 && w <= width {
+                    trim_end(&mut lines);
+                    lines.push(Vec::new());
+                    used = 0;
+                }
+                for c in piece.chars() {
+                    let cw = c.width().unwrap_or(0);
+                    if used + cw > width && used > 0 {
+                        lines.push(Vec::new());
+                        used = 0;
+                    }
+                    push_piece(&mut lines, &c.to_string(), style);
+                    used += cw;
+                }
+            }
+        }
+    }
     lines.into_iter().map(Line::from).collect()
+}
+
+fn push_piece(lines: &mut [Vec<Span<'static>>], piece: &str, style: Style) {
+    let Some(last) = lines.last_mut() else { return };
+    match last.last_mut() {
+        Some(s) if s.style == style => s.content = format!("{}{piece}", s.content).into(),
+        _ => last.push(Span::styled(piece.to_owned(), style)),
+    }
+}
+
+/// The last line without the spaces it ends with.
+fn trim_end(lines: &mut [Vec<Span<'static>>]) {
+    let Some(last) = lines.last_mut() else { return };
+    while let Some(s) = last.last_mut() {
+        let kept = s.content.trim_end().to_owned();
+        if kept.is_empty() {
+            last.pop();
+        } else {
+            s.content = kept.into();
+            break;
+        }
+    }
 }
 
 fn inlines(nodes: &[Node], style: Style, lines: &mut Vec<Vec<Span<'static>>>) {
@@ -162,13 +314,19 @@ fn inlines(nodes: &[Node], style: Style, lines: &mut Vec<Vec<Span<'static>>>) {
             "del" => inlines(&n.c, style.add_modifier(Modifier::CROSSED_OUT), lines),
             "code" => push(
                 lines,
-                Span::styled(n.s.clone().unwrap_or_default(), style.add_modifier(Modifier::REVERSED)),
+                Span::styled(n.s.clone().unwrap_or_default(), style.patch(theme::badge_value())),
             ),
             "a" => {
                 let mut words = vec![Vec::new()];
                 inlines(&n.c, style.patch(link_style()), &mut words);
                 let shown: String = words.iter().flatten().map(|s| s.content.as_ref()).collect();
                 if let Some(href) = &n.href {
+                    // With a Nerd Font, a globe before a web address and a chain before any other.
+                    if NERD.with(Cell::get) {
+                        let web = href.starts_with("http://") || href.starts_with("https://");
+                        let icon = if web { "\u{f059f} " } else { "\u{f0339} " };
+                        push(lines, Span::styled(icon, style.patch(theme::accent())));
+                    }
                     LINKS.with(|l| l.borrow_mut().push((shown, href.clone())));
                 }
                 for (i, w) in words.into_iter().enumerate() {
@@ -199,7 +357,8 @@ fn is_link(buf: &Buffer, x: u16, y: u16) -> bool {
 }
 
 /// Make the links drawn this frame clickable: each run of underlined cells whose words are a link's is wrapped, cell by
-/// cell, in an OSC 8 hyperlink to its address. Words cut short by a narrow column still link, as their start matches.
+/// cell, in an OSC 8 hyperlink to its address. Words cut short by a narrow column still link, as their start matches, and so
+/// does the rest of a link wrapped onto the next line.
 pub fn hyperlinks(buf: &mut Buffer) {
     let links = LINKS.with(|l| std::mem::take(&mut *l.borrow_mut()));
     if links.is_empty() {
@@ -224,6 +383,12 @@ pub fn hyperlinks(buf: &mut Buffer) {
                 .iter()
                 .find(|(w, _)| w == shown)
                 .or_else(|| links.iter().find(|(w, _)| !shown.is_empty() && w.starts_with(shown)))
+                // The rest of a link that wrapped onto the next line.
+                .or_else(|| {
+                    links
+                        .iter()
+                        .find(|(w, _)| shown.chars().count() >= 4 && w.contains(shown))
+                })
                 .map(|(_, h)| h);
             // An address with a control character in it could end the sequence early and write to the terminal.
             let Some(href) = href.filter(|h| !h.chars().any(char::is_control)) else {
@@ -363,7 +528,47 @@ mod tests {
         let nodes = tc_core::markdown::parse("- [ ] one\n- [x] two\n\n1. a\n2. b\n\n> said");
         assert_eq!(
             text(&lines(&nodes, Style::new())),
-            ["[ ] one", "[x] two", "1. a", "2. b", "│ said"]
+            ["☐ one", "☑ two", "1. a", "2. b", "▌ said"]
+        );
+        let nested = tc_core::markdown::parse("- a\n  - b\n    - c");
+        assert_eq!(text(&lines(&nested, Style::new())), ["● a", "  ○ b", "    ◆ c"]);
+    }
+
+    #[test]
+    fn a_width_wraps_each_line_under_its_own_start() {
+        begin(false);
+        let nodes = tc_core::markdown::parse("one two three four\n\n- five six seven\n\n> eight nine ten");
+        assert_eq!(
+            text(&lines_in(&nodes, Style::new(), Some(10))),
+            [
+                "one two",
+                "three four",
+                "● five six",
+                "  seven",
+                "▌ eight",
+                "▌ nine ten"
+            ]
+        );
+        // A word longer than the line is cut inside it; an indent is kept.
+        assert_eq!(text(&wrap(vec![Span::raw("  abcdefghij")], 6)), ["  abcd", "efghij"]);
+    }
+
+    #[test]
+    fn a_heading_is_marked_by_its_level_on_a_ground_across_the_width() {
+        begin(false);
+        let drawn = lines_in(
+            &tc_core::markdown::parse("# One\n### Three\n\n---"),
+            Style::new(),
+            Some(12),
+        );
+        assert_eq!(text(&drawn), ["① One       ", "", "  ③ Three   ", "────────────"]);
+        let ground = theme::badge_value().bg;
+        assert!(drawn[0].spans.iter().all(|s| s.style.bg == ground));
+        assert!(drawn[0].spans[0].style.add_modifier.contains(Modifier::BOLD));
+        // Without a width (a table's cell), nothing is padded.
+        assert_eq!(
+            text(&lines(&tc_core::markdown::parse("# One"), Style::new())),
+            ["① One"]
         );
     }
 
